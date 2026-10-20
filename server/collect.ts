@@ -90,7 +90,41 @@ function readAgentId(environ: Buffer): string | null {
   return null;
 }
 
+// ps reports cumulative CPU time as [[dd-]hh:]mm:ss[.cc]; convert it to the same ticks as /proc.
+export function parseCpuTime(value: string): number {
+  const match = value.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/);
+  if (!match) return 0;
+  const [, days = "0", hours = "0", minutes, seconds] = match;
+  const total = Number(days) * 86_400 + Number(hours) * 3_600 + Number(minutes) * 60 + Number(seconds);
+  return Math.round(total * CLOCK_TICKS);
+}
+
+export function parsePsProcesses(text: string): ProcessRow[] {
+  const rows: ProcessRow[] = [];
+  for (const line of text.split("\n")) {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    rows.push({
+      pid,
+      ppid: Number(match[2]),
+      name: path.basename(match[5]!.trim()).slice(0, 80) || `pid ${pid}`,
+      rssBytes: Number(match[3]) * 1024,
+      cpuTicks: parseCpuTime(match[4]!),
+      agentId: null,
+    });
+  }
+  return rows;
+}
+
 async function readProcesses(): Promise<ProcessRow[]> {
+  if (process.platform === "darwin") {
+    const { stdout } = await execFileAsync("ps", ["-axww", "-o", "pid=,ppid=,rss=,time=,comm="], {
+      timeout: 4_000,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return parsePsProcesses(stdout);
+  }
   if (process.platform !== "linux") return [];
   const entries = await fs.readdir("/proc", { withFileTypes: true });
   const pids = entries
@@ -128,7 +162,10 @@ function findDaemonPid(rows: ProcessRow[]): number | null {
     if (cursor.name === "Paseo Daemon") return cursor.pid;
     cursor = byPid.get(cursor.ppid) ?? null;
   }
-  return rows.find((row) => row.name === "Paseo Daemon")?.pid ?? null;
+  const named = rows.find((row) => row.name === "Paseo Daemon");
+  if (named) return named.pid;
+  // The daemon spawns each plugin process directly, so its parent is the daemon.
+  return byPid.has(process.ppid) ? process.ppid : null;
 }
 
 function descendantsOf(rootPid: number | null, rows: ProcessRow[]): Set<number> {
@@ -150,14 +187,37 @@ function descendantsOf(rootPid: number | null, rows: ProcessRow[]): Set<number> 
   return result;
 }
 
+// `ps -E` appends the environment to the command line. Keep only the agent ID.
+export function parsePsAgentIds(text: string): Map<number, string> {
+  const ids = new Map<number, string>();
+  for (const line of text.split("\n")) {
+    const pid = line.trim().match(/^(\d+)\s/);
+    const id = line.match(/(?:^|\s)PASEO_AGENT_ID=(\S+)/);
+    if (pid && id) ids.set(Number(pid[1]), id[1]!);
+  }
+  return ids;
+}
+
 async function attachAgentIds(rows: ProcessRow[], paseoPids: Set<number>): Promise<void> {
-  await Promise.all(rows.filter((row) => paseoPids.has(row.pid)).map(async (row) => {
-    try {
-      row.agentId = readAgentId(await fs.readFile(`/proc/${row.pid}/environ`));
-    } catch {
-      // A short-lived process may disappear between /proc reads.
+  if (process.platform === "darwin") {
+    if (paseoPids.size > 0) {
+      // ps exits non-zero when a listed process has already exited, but still prints the others.
+      const stdout = await execFileAsync("ps", ["-Eww", "-o", "pid=,command=", "-p", [...paseoPids].join(",")], {
+        timeout: 4_000,
+        maxBuffer: 16 * 1024 * 1024,
+      }).then((result) => result.stdout, (error: { stdout?: string }) => error.stdout ?? "");
+      const ids = parsePsAgentIds(stdout);
+      for (const row of rows) row.agentId = ids.get(row.pid) ?? null;
     }
-  }));
+  } else {
+    await Promise.all(rows.filter((row) => paseoPids.has(row.pid)).map(async (row) => {
+      try {
+        row.agentId = readAgentId(await fs.readFile(`/proc/${row.pid}/environ`));
+      } catch {
+        // A short-lived process may disappear between /proc reads.
+      }
+    }));
+  }
 
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   for (const row of rows) {
@@ -324,13 +384,16 @@ export async function readMemory(): Promise<HostMemory> {
 }
 
 export async function readDisk(): Promise<VitalsSnapshot["disk"]> {
+  const darwin = process.platform === "darwin";
+  const diskPath = darwin ? "/System/Volumes/Data" : "/";
   try {
-    const stats = await fs.statfs("/");
+    const stats = await fs.statfs(diskPath);
     const totalBytes = stats.blocks * stats.bsize;
     const availableBytes = stats.bavail * stats.bsize;
-    const usedBytes = Math.max(0, totalBytes - stats.bfree * stats.bsize);
+    // APFS volumes share one container, so count space used by every volume in it.
+    const usedBytes = Math.max(0, totalBytes - (darwin ? stats.bavail : stats.bfree) * stats.bsize);
     return {
-      path: "/",
+      path: diskPath,
       totalBytes,
       usedBytes,
       availableBytes,
@@ -338,7 +401,7 @@ export async function readDisk(): Promise<VitalsSnapshot["disk"]> {
       usedPercent: percent(diskPercent({ usedBytes, availableBytes })),
     };
   } catch {
-    return { path: "/", totalBytes: 0, usedBytes: 0, availableBytes: 0, usedPercent: 0 };
+    return { path: diskPath, totalBytes: 0, usedBytes: 0, availableBytes: 0, usedPercent: 0 };
   }
 }
 
@@ -377,9 +440,16 @@ function parseJsonLines<T>(text: string): T[] {
   return values;
 }
 
+// Apps opened from the macOS Dock get a minimal PATH that misses Docker Desktop's CLI.
+function dockerEnv(): NodeJS.ProcessEnv {
+  if (process.platform !== "darwin") return process.env;
+  const dirs = [process.env.PATH, "/usr/local/bin", "/opt/homebrew/bin", path.join(os.homedir(), ".docker", "bin")];
+  return { ...process.env, PATH: dirs.filter(Boolean).join(":") };
+}
+
 async function readDocker(): Promise<VitalsSnapshot["docker"]> {
   try {
-    const options = { timeout: 4_000, maxBuffer: 4 * 1024 * 1024 };
+    const options = { timeout: 4_000, maxBuffer: 4 * 1024 * 1024, env: dockerEnv() };
     const [statsResult, psResult] = await Promise.all([
       execFileAsync("docker", ["stats", "--no-stream", "--all", "--format", "{{json .}}"], options),
       execFileAsync("docker", ["ps", "--all", "--format", "{{json .}}"], options),
@@ -471,8 +541,8 @@ async function collectUncached(agents: PaseoAgent[]): Promise<VitalsSnapshot> {
   const { rows, daemonPid, paseoPids } = processes;
   const cpu = { host: processes.hostCpu, byPid: processes.byPid };
 
-  if (process.platform !== "linux") warnings.push("Per-process and agent memory need a Linux host.");
-  if (daemonPid === null && process.platform === "linux") warnings.push("The Paseo daemon process could not be identified.");
+  if (process.platform !== "linux" && process.platform !== "darwin") warnings.push("Per-process and agent memory need a Linux or macOS host.");
+  if (daemonPid === null && (process.platform === "linux" || process.platform === "darwin")) warnings.push("The Paseo daemon process could not be identified.");
 
   const paseoRows = rows.filter((row) => paseoPids.has(row.pid));
   const coreRows = paseoRows.filter((row) => row.agentId === null);
@@ -599,7 +669,7 @@ export async function collectAgentTree(agentId: string): Promise<AgentTree> {
   const rssBytes = group.reduce((sum, row) => sum + row.rssBytes, 0);
   const tree = treeOf(group.map((row) => ({ ...row, cpuPercent: processes.byPid.get(row.pid) ?? null })));
   const warnings: string[] = [];
-  if (process.platform !== "linux") warnings.push("Per-process detail needs a Linux host.");
+  if (process.platform !== "linux" && process.platform !== "darwin") warnings.push("Per-process detail needs a Linux or macOS host.");
   return {
     capturedAt: new Date().toISOString(),
     agentId,

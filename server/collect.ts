@@ -280,7 +280,7 @@ async function readDarwinMemory(): Promise<HostMemory> {
         totalBytes,
         usedBytes,
         availableBytes,
-        freeBytes: availableBytes,
+        freeBytes: fallbackAvailable,
         cacheBytes: 0,
         anonymousBytes: 0,
         swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,

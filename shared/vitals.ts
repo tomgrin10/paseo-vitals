@@ -101,7 +101,7 @@ export const PulseSampleSchema = z.object({
 
 /**
  * The light reading behind the sidebar meters, their history popover and the pressure pill:
- * host totals plus the last few minutes, from two small /proc files. No processes, no Docker.
+ * host totals plus the last few minutes, from host counters. No processes, no Docker.
  */
 export const vitalsPulse = defineRpc({
   name: "vitals.pulse",

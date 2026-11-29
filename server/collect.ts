@@ -170,7 +170,7 @@ function findDaemonPid(rows: ProcessRow[]): number | null {
   const named = rows.find((row) => row.name === "Paseo Daemon");
   if (named) return named.pid;
   // The daemon spawns each plugin process directly, so its parent is the daemon.
-  return byPid.has(process.ppid) ? process.ppid : null;
+  return process.platform === "darwin" && byPid.has(process.ppid) ? process.ppid : null;
 }
 
 function descendantsOf(rootPid: number | null, rows: ProcessRow[]): Set<number> {
@@ -192,13 +192,24 @@ function descendantsOf(rootPid: number | null, rows: ProcessRow[]): Set<number> 
   return result;
 }
 
-// `ps -E` appends the environment to the command line. Keep only the agent ID.
-export function parsePsAgentIds(text: string): Map<number, string> {
+// Strip the separately read argv before looking at the environment appended by ps -E.
+// A changed or missing command is ambiguous, so leave that process unattributed.
+export function parsePsAgentIds(text: string, commands: string): Map<number, string> {
+  const byPid = new Map<number, string>();
+  for (const line of commands.split("\n")) {
+    const match = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (match) byPid.set(Number(match[1]), match[2]!);
+  }
   const ids = new Map<number, string>();
   for (const line of text.split("\n")) {
-    const pid = line.trim().match(/^(\d+)\s/);
-    const id = line.match(/(?:^|\s)PASEO_AGENT_ID=(\S+)/);
-    if (pid && id) ids.set(Number(pid[1]), id[1]!);
+    const match = /^\s*(\d+)\s+(.+)$/.exec(line);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    const command = byPid.get(pid);
+    if (!command || !match[2]!.startsWith(`${command} `)) continue;
+    const environment = match[2]!.slice(command.length + 1);
+    const entries = [...environment.matchAll(/(?:^|\s)PASEO_AGENT_ID=(\S+)/g)];
+    if (entries.length === 1) ids.set(pid, entries[0]![1]!);
   }
   return ids;
 }
@@ -206,12 +217,13 @@ export function parsePsAgentIds(text: string): Map<number, string> {
 async function attachAgentIds(rows: ProcessRow[], paseoPids: Set<number>): Promise<void> {
   if (process.platform === "darwin") {
     if (paseoPids.size > 0) {
-      // ps exits non-zero when a listed process has already exited, but still prints the others.
-      const stdout = await execFileAsync("ps", ["-Eww", "-o", "pid=,command=", "-p", [...paseoPids].join(",")], {
+      const read = (flag: string) => execFileAsync("ps", [flag, "-o", "pid=,command=", "-p", [...paseoPids].join(",")], {
         timeout: 4_000,
         maxBuffer: 16 * 1024 * 1024,
+      // A process may exit during the query; keep complete rows from partial stdout.
       }).then((result) => result.stdout, (error: { stdout?: string }) => error.stdout ?? "");
-      const ids = parsePsAgentIds(stdout);
+      const [commands, environment] = await Promise.all([read("-ww"), read("-Eww")]);
+      const ids = parsePsAgentIds(environment, commands);
       for (const row of rows) row.agentId = ids.get(row.pid) ?? null;
     }
   } else {
@@ -526,7 +538,7 @@ async function collectProcessesUncached(): Promise<ProcessCollection> {
   return { at: Date.now(), rows, byPid: cpu.byPid, hostCpu: cpu.host, daemonPid, paseoPids };
 }
 
-/** All of /proc, read at most once per CACHE_MS however many views ask. */
+/** Host processes, read at most once per CACHE_MS however many views ask. */
 function collectProcesses(): Promise<ProcessCollection> {
   if (processCache && Date.now() - processCache.at < CACHE_MS) return Promise.resolve(processCache);
   processInflight ??= collectProcessesUncached()
@@ -665,7 +677,7 @@ export function treeOf(group: readonly { pid: number; ppid: number; name: string
   return { processes: ordered.slice(0, limit), hiddenCount: Math.max(0, ordered.length - limit) };
 }
 
-/** One agent's process tree from the shared /proc collection; never starts Docker. */
+/** One agent's process tree from the shared host collection; never starts Docker. */
 export async function collectAgentTree(agentId: string): Promise<AgentTree> {
   const staged = fixture();
   if (staged) return staged.agentTree(agentId);

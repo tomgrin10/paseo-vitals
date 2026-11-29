@@ -79,8 +79,17 @@ test("parsePsProcesses reads macOS ps rows with spaced executable paths", () => 
 
 test("parsePsAgentIds keeps only the agent ID from ps -E output", () => {
   const ids = parsePsAgentIds([
-    "  101 node agent.js HOME=/Users/me PASEO_AGENT_ID=abc-123 SECRET=x",
-    "  102 node other.js HOME=/Users/me",
-  ].join("\n"));
+    "  101 node agent.js HOME=/home/user PASEO_AGENT_ID=abc-123 SECRET=x",
+    "  102 node other.js HOME=/home/user",
+  ].join("\n"), "101 node agent.js\n102 node other.js");
   assert.deepEqual([...ids], [[101, "abc-123"]]);
+});
+
+test("parsePsAgentIds excludes argv tokens and rejects ambiguous or changed process output", () => {
+  const command = "node app.js --message PASEO_AGENT_ID=from-argument";
+  assert.deepEqual([...parsePsAgentIds(`101 ${command} HOME=/home/user PASEO_AGENT_ID=real-env`, `101 ${command}`)], [[101, "real-env"]]);
+  assert.equal(parsePsAgentIds(`101 ${command} HOME=/home/user`, `101 ${command}`).size, 0);
+  assert.equal(parsePsAgentIds("101 node new.js PASEO_AGENT_ID=real-env", "101 node old.js").size, 0);
+  assert.equal(parsePsAgentIds("101 node app.js PASEO_AGENT_ID=real-env", "").size, 0);
+  assert.equal(parsePsAgentIds("101 node app.js PASEO_AGENT_ID=one PASEO_AGENT_ID=two", "101 node app.js").size, 0);
 });

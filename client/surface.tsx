@@ -99,7 +99,9 @@ function MemorySection({ theme, data, compact }: { theme: Theme; data: VitalsSna
           ))}
         </View>
         <Text style={t.small}>
-          {formatBytes(data.memory.cacheBytes)} of file cache is left out: Linux frees it when programs need room.
+          {data.host.platform.startsWith("Linux")
+            ? `${formatBytes(data.memory.cacheBytes)} of file cache is left out: Linux frees it when programs need room.`
+            : "RAM headroom comes from the host; separate file-cache detail is unavailable."}
           {composition.scaled ? " Shared pages count once per process, so the parts are scaled to fit." : ""}
         </Text>
       </View>

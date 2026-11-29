@@ -51,15 +51,15 @@ Agents can read the same snapshot with the `vitals_host_snapshot` tool.
 
 ## How it works
 
-The meters, their history and the composer warning come from a light sampler that reads `/proc/stat` and `/proc/meminfo` every five seconds, and the root filesystem every 30 seconds. It runs only while a meter, the dashboard or the warning is watching, and stops a minute after the last read. The dashboard reads all of `/proc` and calls `docker stats` at most once per refresh, cached for three seconds. The agent panel reuses that `/proc` reading and never calls Docker.
+The meters, their history and the composer warning come from a light sampler that reads host CPU and RAM every five seconds, and disk space every 30 seconds. Linux uses `/proc/stat` and `/proc/meminfo`; macOS uses host CPU counters, `memory_pressure -Q` and `sysctl vm.swapusage`, and checks the Data volume for disk space. The sampler runs only while a meter, the dashboard or the warning is watching. The dashboard reads processes from `/proc` on Linux or `ps` on macOS and calls `docker stats` at most once per refresh, cached for three seconds. The agent panel shares that process reading and never calls Docker.
 
 Memory is resident set size (RSS). Shared pages count once in every process that maps them, so the parts of the memory bar are scaled to fit when they add up to more than the RAM in use. Reclaimable file cache is not counted as used.
 
-Vitals only watches; it never stops or changes a process. On macOS and Windows hosts you get host totals without per-process detail. Docker failures are not fatal.
+Vitals only watches; it never stops or changes a process. Linux and macOS hosts support per-process detail; Windows hosts get host totals. Docker failures are not fatal. On macOS, the usual Docker Desktop and Homebrew CLI directories are also searched when the app has a minimal `PATH`.
 
 ## Data and access
 
-From each process the plugin reads only `PASEO_AGENT_ID` from its environment, to attribute it to an agent, plus its name from `/proc/<pid>/comm`. Command lines and other environment values never reach the app.
+The plugin retains only `PASEO_AGENT_ID` from process environments to attribute memory to agents, plus each process's executable name. On macOS it compares `ps` command output with and without the environment so argument text cannot be mistaken for an agent ID; missing or ambiguous output stays unattributed. Command lines and other environment values never reach the app.
 
 ## Development
 

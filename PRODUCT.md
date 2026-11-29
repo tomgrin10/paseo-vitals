@@ -34,16 +34,16 @@ their process trees, and shows Docker next to them. _(inferred)_
 - Entry points: the **Host vitals** sidebar row and screen, ⌘K, live meters in the sidebar footer
   with a history popover, a **Vitals** agent panel for one agent's processes, a composer pill that
   appears only while RAM or disk is running out, and the agent tool `vitals_host_snapshot`.
-- Reads Linux `/proc` directly and runs `docker stats` at most once per dashboard refresh. Other
-  platforms get host totals without per-process detail.
+- Reads Linux `/proc` directly or macOS `ps`, and runs `docker stats` at most once per dashboard
+  refresh. Other platforms get host totals without per-process detail.
 - Desktop and web first _(inferred)_; phones get the same screen in one column and sheets.
 
 ## Capabilities and Constraints
 
 - Never returns command lines or environment values; from each process only `PASEO_AGENT_ID` is
   read, to attribute it.
-- Refresh cost stays bounded: the light meter sampler reads two small files every 5 s only while
-  someone is watching; the full snapshot (all of /proc plus Docker) runs only while the dashboard
+- Refresh cost stays bounded: the light meter sampler reads host counters every 5 s only while
+  someone is watching; the full snapshot (host processes plus Docker) runs only while the dashboard
   or a popover that needs it is open, cached 3 s.
 - Monitoring only: Vitals never kills or changes processes. _(decision of this pass)_
 - Paseo ≥ 0.14, host theme tokens only, no runtime dependencies.

@@ -3,6 +3,9 @@ import test from "node:test";
 
 import {
   parseByteSize,
+  parseCpuTime,
+  parsePsAgentIds,
+  parsePsProcesses,
   parseDarwinSwapUsage,
   parseMeminfo,
   parseMemoryPressureFreePercent,
@@ -50,4 +53,43 @@ test("parseDarwinSwapUsage reads vm.swapusage", () => {
     swapUsedBytes: Math.round(3052.69 * 1024 ** 2),
   });
   assert.equal(parseDarwinSwapUsage(""), null);
+});
+
+test("parseCpuTime handles ps time formats", () => {
+  assert.equal(parseCpuTime("0:01.23"), 123);
+  assert.equal(parseCpuTime("125:00.50"), 750_050);
+  assert.equal(parseCpuTime("1-02:03:04"), 9_378_400);
+  assert.equal(parseCpuTime("bogus"), 0);
+});
+
+test("parsePsProcesses reads macOS ps rows with spaced executable paths", () => {
+  const rows = parsePsProcesses([
+    "  1     0   9216   0:30.10 /sbin/launchd",
+    "38235   1 786636  12:01.00 /Applications/Paseo.app/Contents/MacOS/Paseo Helper",
+  ].join("\n"));
+  assert.deepEqual(rows[1], {
+    pid: 38235,
+    ppid: 1,
+    name: "Paseo Helper",
+    rssBytes: 786_636 * 1024,
+    cpuTicks: 72_100,
+    agentId: null,
+  });
+});
+
+test("parsePsAgentIds keeps only the agent ID from ps -E output", () => {
+  const ids = parsePsAgentIds([
+    "  101 node agent.js HOME=/home/user PASEO_AGENT_ID=abc-123 SECRET=x",
+    "  102 node other.js HOME=/home/user",
+  ].join("\n"), "101 node agent.js\n102 node other.js");
+  assert.deepEqual([...ids], [[101, "abc-123"]]);
+});
+
+test("parsePsAgentIds excludes argv tokens and rejects ambiguous or changed process output", () => {
+  const command = "node app.js --message PASEO_AGENT_ID=from-argument";
+  assert.deepEqual([...parsePsAgentIds(`101 ${command} HOME=/home/user PASEO_AGENT_ID=real-env`, `101 ${command}`)], [[101, "real-env"]]);
+  assert.equal(parsePsAgentIds(`101 ${command} HOME=/home/user`, `101 ${command}`).size, 0);
+  assert.equal(parsePsAgentIds("101 node new.js PASEO_AGENT_ID=real-env", "101 node old.js").size, 0);
+  assert.equal(parsePsAgentIds("101 node app.js PASEO_AGENT_ID=real-env", "").size, 0);
+  assert.equal(parsePsAgentIds("101 node app.js PASEO_AGENT_ID=one PASEO_AGENT_ID=two", "101 node app.js").size, 0);
 });

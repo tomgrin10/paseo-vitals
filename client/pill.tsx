@@ -6,6 +6,7 @@ import { Text, View } from "react-native";
 import { formatBytes, plural } from "../shared/format";
 import { pressureHeadline, pressureLabel, roundPercent, type Pressure } from "../shared/pressure";
 import { vitalsSnapshot, type VitalsSnapshot } from "../shared/vitals";
+import { pillPressure } from "../shared/attention";
 import type { AgentDirectory } from "./agents";
 import { InkBar, Meter, levelText } from "./charts";
 import { Button, errorText, text } from "./kit";
@@ -31,12 +32,14 @@ export function topConsumers(snapshot: VitalsSnapshot, limit = 4): Consumer[] {
  * gets the same pill; it names the top users so the next step is obvious.
  */
 export function contributePressurePill(client: PluginClientContext, live: Live, agents: AgentDirectory, enabled: () => boolean) {
+  // What Follow-up shows in Needs you leaves the pill (`pillPressure`); without Follow-up `inbox` is empty.
+  const shown = (): Pressure => pillPressure(live.pressure(), new Set(live.pulse()?.inbox ?? []));
   const registrations = new Map<string, PluginButtonRegistration>();
   let label = "";
 
   function PillIcon({ size, color, theme }: PluginButtonIconProps) {
     useLive(live);
-    const level = live.pressure().level;
+    const level = shown().level;
     return <Icon name={level === "critical" ? "OctagonAlert" : "TriangleAlert"} size={size} color={level === "ok" ? color : levelText(theme.colors, level)} />;
   }
 
@@ -44,7 +47,7 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
     useLive(live);
     const c = theme.colors;
     const t = text(c);
-    const pressure = live.pressure();
+    const pressure = shown();
     const [snapshot, setSnapshot] = useState<VitalsSnapshot | null>(null);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
@@ -100,7 +103,7 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
   }
 
   const sync = () => {
-    const pressure: Pressure = live.pressure();
+    const pressure: Pressure = shown();
     const show = enabled() && pressure.level !== "ok";
     agents.setEnabled(show);
     if (!show) {

@@ -5,6 +5,7 @@ import ts from "typescript";
 
 import { observeAgents } from "../client/agents.ts";
 import { pressureHeadline, pressureLabel } from "../shared/pressure.ts";
+import { pillPressure } from "../shared/attention.ts";
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const agent = (id: string) => ({ id, workspaceId: "workspace-a", status: "idle" });
@@ -77,12 +78,14 @@ test("the actual pill controller opens no agent traffic while healthy or disable
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const module = { exports: {} as { contributePressurePill: Function } };
-  new Function("require", "module", "exports", source)((id: string) => id === "../shared/pressure" ? { pressureLabel, pressureHeadline } : {}, module, module.exports);
+  new Function("require", "module", "exports", source)((id: string) => id === "../shared/pressure" ? { pressureLabel, pressureHeadline } : id === "../shared/attention" ? { pillPressure } : {}, module, module.exports);
   const f = fixture();
   let enabled = false;
   let level = "ok";
   let changed = () => {};
+  let inbox: string[] | undefined;
   const live = {
+    pulse: () => (inbox ? { inbox } : null),
     pressure: () => level === "ok" ? { level, items: [] } : { level, items: [{ resource: "ram", percent: 95, level }] },
     subscribe(listener: () => void) { changed = listener; return () => {}; },
   };
@@ -102,5 +105,11 @@ test("the actual pill controller opens no agent traffic while healthy or disable
   level = "critical"; changed();
   assert.equal(f.calls.lists, 1);
   pills.dispose();
+  // Follow-up took RAM (the reading's inbox): no pill and no agent traffic, even enabled and critical.
+  const taken = module.exports.contributePressurePill(f.client, live, f.directory, () => true);
+  inbox = ["ram"]; level = "critical"; changed();
+  await flush();
+  assert.equal(f.calls.lists, 1, "a pressure Follow-up shows in Needs you puts no pill on any composer");
+  taken.dispose();
   await f.directory.dispose();
 });

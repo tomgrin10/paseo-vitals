@@ -128,6 +128,8 @@ export const vitalsPulse = defineRpc({
     disk: DiskSchema,
     intervalMs: z.number().positive(),
     history: z.array(PulseSampleSchema),
+    /** Item keys ("ram", "disk") Follow-up confirmed it shows in Needs you. Absent or [] without Follow-up. */
+    inbox: z.array(z.string()).optional(),
   }),
 });
 

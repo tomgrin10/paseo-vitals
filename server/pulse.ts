@@ -75,6 +75,7 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
       cpuPercent,
       memoryPercent: share(memory.usedBytes, memory.totalBytes),
       swapPercent: share(memory.swapUsedBytes, memory.swapTotalBytes),
+      ...(memory.pressureLevel === undefined ? {} : { pressureLevel: memory.pressureLevel }),
     });
     if (history.length > PULSE_HISTORY) history = history.slice(-PULSE_HISTORY);
   };
@@ -117,6 +118,7 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
         availableBytes: m.availableBytes,
         swapTotalBytes: m.swapTotalBytes,
         swapUsedBytes: m.swapUsedBytes,
+        ...(m.pressureLevel === undefined ? {} : { pressureLevel: m.pressureLevel }),
       },
       disk: d,
       intervalMs: PULSE_INTERVAL_MS,

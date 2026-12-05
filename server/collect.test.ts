@@ -9,6 +9,7 @@ import {
   parseDarwinSwapUsage,
   parseMeminfo,
   parseMemoryPressureFreePercent,
+  parsePressureLevel,
 } from "./collect.ts";
 
 test("parseByteSize handles Docker's binary units", () => {
@@ -44,6 +45,16 @@ test("parseMemoryPressureFreePercent reads quiet memory_pressure output", () => 
   ].join("\n");
   assert.equal(parseMemoryPressureFreePercent(text), 42);
   assert.equal(parseMemoryPressureFreePercent("no gauge here"), null);
+});
+
+test("parsePressureLevel reads the first line of sysctl and accepts only 1, 2 and 4", () => {
+  const swap = "total = 4096.00M  used = 512.50M  free = 3583.50M  (encrypted)";
+  assert.equal(parsePressureLevel(`1\n${swap}\n`), 1);
+  assert.equal(parsePressureLevel(`2\n${swap}\n`), 2);
+  assert.equal(parsePressureLevel(`4\n${swap}\n`), 4);
+  assert.equal(parsePressureLevel(`${swap}\n`), null, "no level line when the OID is unknown");
+  assert.equal(parsePressureLevel("3"), null);
+  assert.equal(parsePressureLevel(""), null);
 });
 
 test("parseDarwinSwapUsage reads vm.swapusage", () => {

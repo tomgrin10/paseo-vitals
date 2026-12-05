@@ -44,6 +44,22 @@ test("the pulse sampler starts on the first read and nothing runs before it", as
   assert.equal(second.history[1]!.swapPercent, 50);
 });
 
+test("the pulse and history preserve kernel pressure through warning-to-normal transitions", async () => {
+  const time = fakeClock();
+  const { source } = fakeSource();
+  let pressureLevel = 2;
+  const pulse = createPulse({ ...source, memory: async () => ({ ...await source.memory(), pressureLevel }) }, time.clock);
+  const warning = await pulse.read();
+  assert.equal(warning.memory.pressureLevel, 2);
+  assert.equal(warning.history[0]!.pressureLevel, 2);
+  pressureLevel = 1;
+  await time.advance(PULSE_INTERVAL_MS);
+  const normal = await pulse.read();
+  assert.equal(normal.memory.pressureLevel, 1);
+  assert.deepEqual(normal.history.map(sample => sample.pressureLevel), [2, 1]);
+  pulse.stop();
+});
+
 test("history is capped and disk is read at most every 30 seconds", async () => {
   const time = fakeClock();
   const { source, calls } = fakeSource();

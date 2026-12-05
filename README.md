@@ -22,7 +22,7 @@ paseo plugin install paseo-vitals
 
 ## Use
 
-**Sidebar meters.** CPU, RAM and disk stay visible at the bottom of the sidebar. They turn amber at 90% and red at 95%. Click them for the last five minutes of each.
+**Sidebar meters.** CPU, RAM and disk stay visible at the bottom of the sidebar. They turn amber at 90% and red at 95%. On macOS, RAM follows the system's own memory-pressure level instead, the one behind Activity Monitor's Memory Pressure graph: amber at warning, red at critical. Click them for the last five minutes of each.
 
 ![The footer meters opened into a popover with five minutes of CPU, RAM and swap history and the disk bar, then Open Host vitals and pointing at a CPU column for its reading](docs/media/vitals-flow.gif)
 
@@ -37,7 +37,7 @@ paseo plugin install paseo-vitals
 
 ![The Vitals agent panel for Add exponential backoff to invoice retries: 6 processes, 15% of RAM in use, memory and CPU traces, and the tree claude → node → tsserver, vitest → esbuild, and bash, each with CPU and memory](docs/media/vitals-agent-panel.png)
 
-**When RAM or disk runs low.** At 90%, every open agent's composer gets a pill such as **RAM 95% · Disk 94%**, and the sidebar row gets the same chip. The pill names what is using the most RAM, so you know which agent to stop or archive. It goes away when the pressure does.
+**When RAM or disk runs low.** At 90% (on macOS, for RAM: when the system reports memory pressure), every open agent's composer gets a pill such as **RAM 95% · Disk 94%**, and the sidebar row gets the same chip. The pill names what is using the most RAM, so you know which agent to stop or archive. It goes away when the pressure does.
 
 ![The pressure pill RAM 95% · Disk 94% on the composer, opened: RAM and disk are almost out, RAM 95% with 1.7 GiB left, disk 94% with 12 GiB free, and the three agents using the most RAM](docs/media/vitals-pressure.png)
 
@@ -51,7 +51,7 @@ Agents can read the same snapshot with the `vitals_host_snapshot` tool.
 
 ## How it works
 
-The meters, their history and the composer warning come from a light sampler that reads host CPU and RAM every five seconds, and disk space every 30 seconds. Linux uses `/proc/stat` and `/proc/meminfo`; macOS uses host CPU counters, `memory_pressure -Q` and `sysctl vm.swapusage`, and checks the Data volume for disk space. The sampler runs only while a meter, the dashboard or the warning is watching. The dashboard reads processes from `/proc` on Linux or `ps` on macOS and calls `docker stats` at most once per refresh, cached for three seconds. The agent panel shares that process reading and never calls Docker.
+The meters, their history and the composer warning come from a light sampler that reads host CPU and RAM every five seconds, and disk space every 30 seconds. Linux uses `/proc/stat` and `/proc/meminfo`; macOS uses host CPU counters, `memory_pressure -Q` and one `sysctl` call for `kern.memorystatus_vm_pressure_level` and `vm.swapusage`, and checks the Data volume for disk space. The sampler runs only while a meter, the dashboard or the warning is watching. The dashboard reads processes from `/proc` on Linux or `ps` on macOS and calls `docker stats` at most once per refresh, cached for three seconds. The agent panel shares that process reading and never calls Docker.
 
 Memory is resident set size (RSS). Shared pages count once in every process that maps them, so the parts of the memory bar are scaled to fit when they add up to more than the RAM in use. Reclaimable file cache is not counted as used.
 

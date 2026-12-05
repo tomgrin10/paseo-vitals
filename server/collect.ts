@@ -338,44 +338,41 @@ export function parseDarwinSwapUsage(text: string): { swapTotalBytes: number; sw
   return { swapTotalBytes, swapUsedBytes: Math.round(mib("used")) };
 }
 
+/** `kern.memorystatus_vm_pressure_level`, the level behind Activity Monitor's Memory Pressure: 1 normal, 2 warning, 4 critical. */
+export function parsePressureLevel(text: string): 1 | 2 | 4 | null {
+  const value = Number(text.trim().split("\n", 1)[0]);
+  return value === 1 || value === 2 || value === 4 ? value : null;
+}
+
 type HostMemory = VitalsSnapshot["memory"];
+
+/** stdout of a command that may exit non-zero after printing what we need (sysctl with one unknown name). */
+function stdoutOf(run: Promise<{ stdout: string | Buffer }>): Promise<string> {
+  return run.then((result) => String(result.stdout ?? ""), (error: { stdout?: string | Buffer }) => String(error?.stdout ?? ""));
+}
 
 async function readDarwinMemory(): Promise<HostMemory> {
   const totalBytes = os.totalmem();
   const fallbackAvailable = os.freemem();
-  try {
-    const [pressure, swap] = await Promise.all([
-      execFileAsync("memory_pressure", ["-Q"], { timeout: 5_000 }),
-      execFileAsync("sysctl", ["-n", "vm.swapusage"], { timeout: 5_000 }).catch(() => ({ stdout: "" as string | Buffer })),
-    ]);
-    const freePct = parseMemoryPressureFreePercent(String(pressure.stdout ?? ""));
-    if (freePct !== null) {
-      const availableBytes = Math.round(totalBytes * (freePct / 100));
-      const usedBytes = Math.max(0, totalBytes - availableBytes);
-      const swapUsage = parseDarwinSwapUsage(String(swap.stdout ?? ""));
-      return {
-        totalBytes,
-        usedBytes,
-        availableBytes,
-        freeBytes: fallbackAvailable,
-        cacheBytes: 0,
-        anonymousBytes: 0,
-        swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,
-        swapUsedBytes: swapUsage?.swapUsedBytes ?? 0,
-      };
-    }
-  } catch {
-    // Fall back when memory_pressure is missing or errors.
-  }
+  const [pressure, sysctl] = await Promise.all([
+    stdoutOf(execFileAsync("memory_pressure", ["-Q"], { timeout: 5_000 })),
+    // Keep independent kernel and swap readings even if the percentage tool fails.
+    stdoutOf(execFileAsync("sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"], { timeout: 5_000 })),
+  ]);
+  const freePct = parseMemoryPressureFreePercent(pressure);
+  const availableBytes = freePct === null ? fallbackAvailable : Math.round(totalBytes * (freePct / 100));
+  const swapUsage = parseDarwinSwapUsage(sysctl);
+  const pressureLevel = parsePressureLevel(sysctl);
   return {
     totalBytes,
-    usedBytes: totalBytes - fallbackAvailable,
-    availableBytes: fallbackAvailable,
+    usedBytes: Math.max(0, totalBytes - availableBytes),
+    availableBytes,
     freeBytes: fallbackAvailable,
     cacheBytes: 0,
     anonymousBytes: 0,
-    swapTotalBytes: 0,
-    swapUsedBytes: 0,
+    swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,
+    swapUsedBytes: swapUsage?.swapUsedBytes ?? 0,
+    ...(pressureLevel === null ? {} : { pressureLevel }),
   };
 }
 

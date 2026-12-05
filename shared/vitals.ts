@@ -60,6 +60,8 @@ export const vitalsSnapshot = defineRpc({
       anonymousBytes: z.number().nonnegative(),
       swapTotalBytes: z.number().nonnegative(),
       swapUsedBytes: z.number().nonnegative(),
+      /** macOS kernel memory-pressure level: 1 normal, 2 warning, 4 critical. Absent elsewhere. */
+      pressureLevel: z.number().int().min(0).optional(),
     }),
     disk: DiskSchema,
     paseo: z.object({
@@ -97,6 +99,7 @@ export const PulseSampleSchema = z.object({
   cpuPercent: NullablePercentSchema,
   memoryPercent: z.number().min(0),
   swapPercent: z.number().min(0),
+  pressureLevel: z.number().int().min(0).optional(),
 });
 
 /**
@@ -119,6 +122,8 @@ export const vitalsPulse = defineRpc({
       availableBytes: z.number().nonnegative(),
       swapTotalBytes: z.number().nonnegative(),
       swapUsedBytes: z.number().nonnegative(),
+      /** macOS kernel memory-pressure level: 1 normal, 2 warning, 4 critical. Absent elsewhere. */
+      pressureLevel: z.number().int().min(0).optional(),
     }),
     disk: DiskSchema,
     intervalMs: z.number().positive(),

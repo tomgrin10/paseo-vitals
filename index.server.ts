@@ -5,12 +5,15 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { collectAgentTree } from "./server/collect.ts";
 import { contributeAgentTools, snapshot } from "./server/native-tools.ts";
 import { createPulse } from "./server/pulse.ts";
+import { vitalsAttention } from "./server/follow-up.ts";
 import { vitalsAgent, vitalsPulse, vitalsPulseStream, vitalsSnapshot } from "./shared/vitals.ts";
 
 export default function contribute(server: PluginServerContext) {
   const stopDisplayFeed = registerSettingsFeed(server, displayFeed, server.registerSettings(displayPreferences));
   const removeTools = contributeAgentTools(server);
-  const pulse = createPulse();
+  // RAM or disk at 95% also goes to Follow-up's Needs you; when it's taken, the composer pill leaves it there.
+  const attention = vitalsAttention(() => void pulse.pushNow());
+  const pulse = createPulse(undefined, undefined, attention);
   server.handle(vitalsSnapshot, (_input, { paseo }) => snapshot(paseo));
   server.handle(vitalsPulse, () => pulse.read());
   server.handle(vitalsAgent, ({ agentId }) => collectAgentTree(agentId));
@@ -19,6 +22,7 @@ export default function contribute(server: PluginServerContext) {
   return () => {
     stopDisplayFeed();
     pulse.stop();
+    attention.stop();
     removeTools();
   };
 }

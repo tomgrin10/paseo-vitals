@@ -40,7 +40,16 @@ const systemSource: PulseSource = { cpu: readSystemCpu, memory: readMemory, disk
  * someone is reading. It starts on the first read and stops a minute after the last one, so a
  * closed app costs nothing.
  */
-export function createPulse(source: PulseSource = systemSource, clock: PulseClock = systemClock) {
+export interface PulseHooks {
+  /** Each reading as it is taken (and each one an RPC read returns). */
+  observe?(pulse: VitalsPulse): void;
+  /** Sampling stopped: nobody is looking, so nothing new is known. */
+  stopped?(): void;
+  /** Item keys Follow-up shows in Needs you, carried on every reading. */
+  inbox?(): readonly string[];
+}
+
+export function createPulse(source: PulseSource = systemSource, clock: PulseClock = systemClock, hooks: PulseHooks = {}) {
   let timer: unknown = null;
   let lastRead = 0;
   let history: PulseSample[] = [];
@@ -90,6 +99,7 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
     await step();
     if (timer === null || watchers.size === 0) return;
     const next = await current();
+    hooks.observe?.(next);
     for (const listener of [...watchers]) listener(next);
   };
 
@@ -100,8 +110,9 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
   };
 
   async function current(): Promise<VitalsPulse> {
+    const inbox = hooks.inbox ? { inbox: [...hooks.inbox()] } : {};
     const staged = fixture();
-    if (staged) return staged.pulse();
+    if (staged) return { ...staged.pulse(), ...inbox };
     const m = memory ?? await source.memory();
     const d = disk ?? await source.disk();
     const [one = 0, five = 0, fifteen = 0] = os.loadavg();
@@ -123,11 +134,12 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
       disk: d,
       intervalMs: PULSE_INTERVAL_MS,
       history: [...history],
+      ...inbox,
     };
   }
 
   function stop() {
-    if (timer !== null) clock.clearInterval(timer);
+    if (timer !== null) { clock.clearInterval(timer); hooks.stopped?.(); }
     timer = null;
     history = [];
     previousCpu = null;
@@ -138,11 +150,19 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
     get running() { return timer !== null; },
     /** One reading for an RPC caller (Paseo 0.15, or a manual refresh); keeps sampling for a minute. */
     async read(): Promise<VitalsPulse> {
-      if (fixture()) return current();
+      if (fixture()) { const staged = await current(); hooks.observe?.(staged); return staged; }
       lastRead = clock.now();
       if (timer === null) await start();
       else if (ticking) await ticking;
-      return current();
+      const next = await current();
+      hooks.observe?.(next);
+      return next;
+    },
+    /** Pushes the current reading to every subscriber now (Follow-up just took or dropped an item). */
+    async pushNow(): Promise<void> {
+      if (watchers.size === 0) return;
+      const next = await current();
+      for (const listener of [...watchers]) listener(next);
     },
     /**
      * A subscriber (Paseo 0.16 `vitals.pulse-stream`): gets a reading now and one per sample while
@@ -154,7 +174,7 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
       void (async () => {
         if (!fixture()) { if (timer === null) await start(); else if (ticking) await ticking; }
         else if (timer === null) timer = clock.setInterval(() => void sampleAndPush(), PULSE_INTERVAL_MS);
-        if (watchers.has(listener)) listener(await current());
+        if (watchers.has(listener)) { const next = await current(); hooks.observe?.(next); listener(next); }
       })().catch(() => undefined);
       return () => {
         if (!watchers.delete(listener)) return;

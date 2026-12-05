@@ -38,7 +38,7 @@ test("only RAM or disk at 95% is an item; running low (90%) stays on Vitals' own
   assert.equal(vitalsAttentionItems(reading(96, 50))[0]!.severity, "critical");
 });
 
-test("pill: without Follow-up the pressure is unchanged; taken resources leave it, swap goes with RAM", () => {
+test("pill and sidebar badge: without Follow-up the pressure is unchanged; taken resources leave it, swap goes with RAM", () => {
   const p = pressureOf(reading(96, 97, 96));
   assert.deepEqual(pillPressure(p, new Set()), p);
   assert.equal(pillPressure(p, new Set(["ram", "disk"])).level, "ok", "no pill");

@@ -17,7 +17,7 @@ export function vitalsAttentionItems(input: PressureInput) {
 }
 
 /**
- * What the composer pill still shows: the pressure minus what Follow-up shows in Needs you (`inbox`, item keys). Swap goes
+ * What the composer pill and the sidebar row's badge still show (the footer meters are information and show it all): the pressure minus what Follow-up shows in Needs you (`inbox`, item keys). Swap goes
  * with RAM. Without Follow-up `inbox` is empty and this is the pressure unchanged.
  */
 export function pillPressure(pressure: Pressure, inbox: ReadonlySet<string>): Pressure {

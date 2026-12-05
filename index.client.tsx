@@ -1,6 +1,7 @@
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 
+import { pillPressure } from "./shared/attention";
 import { pressureLabel } from "./shared/pressure";
 import { vitalsPulse, vitalsPulseStream } from "./shared/vitals";
 import { agentPanel } from "./client/agent-panel";
@@ -25,7 +26,8 @@ export default function contribute(client: PluginClientContext) {
 
   function VitalsRow({ theme, currentScreen, openScreen }: PluginSidebarItemProps) {
     useLive(live);
-    const pressure = live.pressure();
+    // The red badge is an ask: what Follow-up shows in Needs you leaves it (`pillPressure`); the meters below stay.
+    const pressure = pillPressure(live.pressure(), new Set(live.pulse()?.inbox ?? []));
     return (
       <SidebarRow icon="Gauge" label="Host vitals" active={currentScreen?.screenId === "dashboard"}
         onPress={() => openScreen({ screenId: "dashboard" })}

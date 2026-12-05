@@ -41,6 +41,7 @@ test("macOS: the kernel memory-pressure level, not the used share, decides RAM a
   assert.equal(kernelLevel(1), "ok");
   assert.equal(kernelLevel(2), "warning");
   assert.equal(kernelLevel(4), "critical");
+  for (const invalid of [0, 3, 2.5, 8, Number.NaN]) assert.equal(kernelLevel(invalid), null);
   // Activity Monitor can show 92% used in the green: no warning while the kernel says normal.
   assert.deepEqual(pressureOf(mac(92, 99, 1)), { level: "ok", items: [] });
   // The kernel warns at 70% used: RAM warns, and swap counts even below 85%.

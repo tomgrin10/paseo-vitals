@@ -56,6 +56,8 @@ test("Darwin memory separates free pages from reclaimable headroom, reads the ke
         assert.equal(fallback.availableBytes, 0.25 * GiB);
         assert.equal(fallback.freeBytes, 0.25 * GiB);
         assert.equal(fallback.usedBytes, 31.75 * GiB);
+        assert.equal(fallback.pressureLevel, 2, "a failed percentage tool must not discard the kernel warning");
+        assert.equal(fallback.swapTotalBytes, 4 * GiB, "independent swap readings survive too");
       }
       mode = "swap-missing";
       const withoutSwap = await readMemory();

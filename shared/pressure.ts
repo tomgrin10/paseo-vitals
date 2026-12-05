@@ -40,10 +40,10 @@ export function diskPercent(disk: { usedBytes: number; availableBytes: number })
  * 4 critical), the signal behind Activity Monitor's Memory Pressure graph. Null where the host has none.
  */
 export function kernelLevel(pressureLevel: number | undefined): Level | null {
-  if (pressureLevel === undefined || !Number.isFinite(pressureLevel) || pressureLevel < 1) return null;
-  if (pressureLevel >= 4) return "critical";
-  if (pressureLevel >= 2) return "warning";
-  return "ok";
+  if (pressureLevel === 1) return "ok";
+  if (pressureLevel === 2) return "warning";
+  if (pressureLevel === 4) return "critical";
+  return null;
 }
 
 /** RAM's level: the kernel's pressure level where the host reports one, else the used share. */

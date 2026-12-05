@@ -354,42 +354,25 @@ function stdoutOf(run: Promise<{ stdout: string | Buffer }>): Promise<string> {
 async function readDarwinMemory(): Promise<HostMemory> {
   const totalBytes = os.totalmem();
   const fallbackAvailable = os.freemem();
-  try {
-    const [pressure, sysctl] = await Promise.all([
-      execFileAsync("memory_pressure", ["-Q"], { timeout: 5_000 }),
-      // One sysctl for both: the kernel pressure level prints first, then swap usage.
-      stdoutOf(execFileAsync("sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"], { timeout: 5_000 })),
-    ]);
-    const freePct = parseMemoryPressureFreePercent(String(pressure.stdout ?? ""));
-    if (freePct !== null) {
-      const availableBytes = Math.round(totalBytes * (freePct / 100));
-      const usedBytes = Math.max(0, totalBytes - availableBytes);
-      const swapUsage = parseDarwinSwapUsage(sysctl);
-      const pressureLevel = parsePressureLevel(sysctl);
-      return {
-        totalBytes,
-        usedBytes,
-        availableBytes,
-        freeBytes: fallbackAvailable,
-        cacheBytes: 0,
-        anonymousBytes: 0,
-        swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,
-        swapUsedBytes: swapUsage?.swapUsedBytes ?? 0,
-        ...(pressureLevel === null ? {} : { pressureLevel }),
-      };
-    }
-  } catch {
-    // Fall back when memory_pressure is missing or errors.
-  }
+  const [pressure, sysctl] = await Promise.all([
+    stdoutOf(execFileAsync("memory_pressure", ["-Q"], { timeout: 5_000 })),
+    // Keep independent kernel and swap readings even if the percentage tool fails.
+    stdoutOf(execFileAsync("sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"], { timeout: 5_000 })),
+  ]);
+  const freePct = parseMemoryPressureFreePercent(pressure);
+  const availableBytes = freePct === null ? fallbackAvailable : Math.round(totalBytes * (freePct / 100));
+  const swapUsage = parseDarwinSwapUsage(sysctl);
+  const pressureLevel = parsePressureLevel(sysctl);
   return {
     totalBytes,
-    usedBytes: totalBytes - fallbackAvailable,
-    availableBytes: fallbackAvailable,
+    usedBytes: Math.max(0, totalBytes - availableBytes),
+    availableBytes,
     freeBytes: fallbackAvailable,
     cacheBytes: 0,
     anonymousBytes: 0,
-    swapTotalBytes: 0,
-    swapUsedBytes: 0,
+    swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,
+    swapUsedBytes: swapUsage?.swapUsedBytes ?? 0,
+    ...(pressureLevel === null ? {} : { pressureLevel }),
   };
 }
 

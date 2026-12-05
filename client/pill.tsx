@@ -102,6 +102,7 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
   const sync = () => {
     const pressure: Pressure = live.pressure();
     const show = enabled() && pressure.level !== "ok";
+    agents.setEnabled(show);
     if (!show) {
       for (const registration of registrations.values()) registration.remove();
       registrations.clear();

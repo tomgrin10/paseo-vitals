@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
-test("Darwin memory separates free pages from reclaimable headroom and degrades gracefully", () => {
+test("Darwin memory separates free pages from reclaimable headroom, reads the kernel pressure level, and degrades gracefully", () => {
   // Isolate platform and built-in mocks from the Linux collector and other test files.
   const result = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-", new URL("../server/collect.ts", import.meta.url).href], {
     encoding: "utf8",
@@ -28,7 +28,10 @@ test("Darwin memory separates free pages from reclaimable headroom and degrades 
         }
         assert.equal(command, "sysctl");
         if (mode === "swap-missing") throw new Error("unavailable");
-        return { stdout: "total = 4096.00M used = 512.50M free = 3583.50M (encrypted)" };
+        const swap = "total = 4096.00M used = 512.50M free = 3583.50M (encrypted)";
+        // An older kernel without the pressure OID: sysctl exits non-zero but still prints swap.
+        if (mode === "level-unknown") throw Object.assign(new Error("unknown oid"), { stdout: swap + "\\n" });
+        return { stdout: "2\\n" + swap + "\\n" };
       };
       childProcess.execFile = exec;
       syncBuiltinESMExports();
@@ -40,7 +43,13 @@ test("Darwin memory separates free pages from reclaimable headroom and degrades 
       assert.equal(memory.usedBytes, 32 * GiB - memory.availableBytes);
       assert.equal(memory.swapTotalBytes, 4 * GiB);
       assert.equal(memory.swapUsedBytes, 512.5 * 1024 ** 2);
-      assert.deepEqual(calls, [["memory_pressure", ["-Q"]], ["sysctl", ["-n", "vm.swapusage"]]]);
+      assert.equal(memory.pressureLevel, 2);
+      assert.deepEqual(calls, [["memory_pressure", ["-Q"]], ["sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"]]]);
+
+      mode = "level-unknown";
+      const noLevel = await readMemory();
+      assert.equal("pressureLevel" in noLevel, false);
+      assert.equal(noLevel.swapTotalBytes, 4 * GiB, "swap still counts when sysctl exits non-zero");
 
       for (mode of ["missing", "malformed"]) {
         const fallback = await readMemory();

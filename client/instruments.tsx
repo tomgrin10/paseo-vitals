@@ -1,7 +1,7 @@
 import { Text, View } from "react-native";
 
 import { formatBytes, formatDuration, formatPercent } from "../shared/format";
-import { diskPercent, levelOf, roundPercent, share, type Level, type Resource } from "../shared/pressure";
+import { diskPercent, levelOf, ramLevel, roundPercent, share, swapLevel, type Level, type Resource } from "../shared/pressure";
 import type { VitalsPulse } from "../shared/vitals";
 import { History, Meter, levelText, type HistoryPoint } from "./charts";
 import { text } from "./kit";
@@ -18,10 +18,12 @@ export interface Reading {
   history: HistoryPoint[] | null;
 }
 
-function points(pulse: VitalsPulse, resource: Resource, pick: (sample: VitalsPulse["history"][number]) => number | null): HistoryPoint[] {
+type Sample = VitalsPulse["history"][number];
+
+function points(pulse: VitalsPulse, resource: Resource, pick: (sample: Sample) => number | null, judge?: (value: number | null, sample: Sample) => Level): HistoryPoint[] {
   return pulse.history.map((sample) => {
     const value = pick(sample);
-    return { at: sample.at, value, level: levelOf(resource, value) };
+    return { at: sample.at, value, level: judge ? judge(value, sample) : levelOf(resource, value) };
   });
 }
 
@@ -43,8 +45,9 @@ export function readingsOf(pulse: VitalsPulse): Reading[] {
       label: "RAM",
       detail: `${formatBytes(pulse.memory.usedBytes)} of ${formatBytes(pulse.memory.totalBytes)} · ${formatBytes(pulse.memory.availableBytes)} free`,
       percent: ram,
-      level: levelOf("ram", ram),
-      history: points(pulse, "ram", (sample) => sample.memoryPercent),
+      // On macOS the kernel's memory-pressure level decides the colour, as in Activity Monitor.
+      level: ramLevel(ram, pulse.memory.pressureLevel),
+      history: points(pulse, "ram", (sample) => sample.memoryPercent, (value, sample) => ramLevel(value, sample.pressureLevel)),
     },
   ];
   if (pulse.memory.swapTotalBytes > 0) {
@@ -55,8 +58,8 @@ export function readingsOf(pulse: VitalsPulse): Reading[] {
       detail: `${formatBytes(pulse.memory.swapUsedBytes)} of ${formatBytes(pulse.memory.swapTotalBytes)}`,
       percent: swap,
       // Swap colours only when it adds to real pressure; a full swap with free RAM is normal on Linux.
-      level: ram >= 85 ? levelOf("swap", swap) : "ok",
-      history: points(pulse, "swap", (sample) => sample.swapPercent),
+      level: swapLevel(swap, ram, pulse.memory.pressureLevel),
+      history: points(pulse, "swap", (sample) => sample.swapPercent, (value, sample) => sample.pressureLevel === undefined ? levelOf("swap", value) : swapLevel(value, sample.memoryPercent, sample.pressureLevel)),
     });
   }
   readings.push({

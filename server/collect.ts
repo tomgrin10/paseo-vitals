@@ -338,21 +338,34 @@ export function parseDarwinSwapUsage(text: string): { swapTotalBytes: number; sw
   return { swapTotalBytes, swapUsedBytes: Math.round(mib("used")) };
 }
 
+/** `kern.memorystatus_vm_pressure_level`, the level behind Activity Monitor's Memory Pressure: 1 normal, 2 warning, 4 critical. */
+export function parsePressureLevel(text: string): 1 | 2 | 4 | null {
+  const value = Number(text.trim().split("\n", 1)[0]);
+  return value === 1 || value === 2 || value === 4 ? value : null;
+}
+
 type HostMemory = VitalsSnapshot["memory"];
+
+/** stdout of a command that may exit non-zero after printing what we need (sysctl with one unknown name). */
+function stdoutOf(run: Promise<{ stdout: string | Buffer }>): Promise<string> {
+  return run.then((result) => String(result.stdout ?? ""), (error: { stdout?: string | Buffer }) => String(error?.stdout ?? ""));
+}
 
 async function readDarwinMemory(): Promise<HostMemory> {
   const totalBytes = os.totalmem();
   const fallbackAvailable = os.freemem();
   try {
-    const [pressure, swap] = await Promise.all([
+    const [pressure, sysctl] = await Promise.all([
       execFileAsync("memory_pressure", ["-Q"], { timeout: 5_000 }),
-      execFileAsync("sysctl", ["-n", "vm.swapusage"], { timeout: 5_000 }).catch(() => ({ stdout: "" as string | Buffer })),
+      // One sysctl for both: the kernel pressure level prints first, then swap usage.
+      stdoutOf(execFileAsync("sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"], { timeout: 5_000 })),
     ]);
     const freePct = parseMemoryPressureFreePercent(String(pressure.stdout ?? ""));
     if (freePct !== null) {
       const availableBytes = Math.round(totalBytes * (freePct / 100));
       const usedBytes = Math.max(0, totalBytes - availableBytes);
-      const swapUsage = parseDarwinSwapUsage(String(swap.stdout ?? ""));
+      const swapUsage = parseDarwinSwapUsage(sysctl);
+      const pressureLevel = parsePressureLevel(sysctl);
       return {
         totalBytes,
         usedBytes,
@@ -362,6 +375,7 @@ async function readDarwinMemory(): Promise<HostMemory> {
         anonymousBytes: 0,
         swapTotalBytes: swapUsage?.swapTotalBytes ?? 0,
         swapUsedBytes: swapUsage?.swapUsedBytes ?? 0,
+        ...(pressureLevel === null ? {} : { pressureLevel }),
       };
     }
   } catch {

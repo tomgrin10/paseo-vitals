@@ -35,8 +35,41 @@ export function diskPercent(disk: { usedBytes: number; availableBytes: number })
   return share(disk.usedBytes, disk.usedBytes + disk.availableBytes);
 }
 
+/**
+ * macOS's own memory-pressure level (`kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning,
+ * 4 critical), the signal behind Activity Monitor's Memory Pressure graph. Null where the host has none.
+ */
+export function kernelLevel(pressureLevel: number | undefined): Level | null {
+  if (pressureLevel === undefined || !Number.isFinite(pressureLevel) || pressureLevel < 1) return null;
+  if (pressureLevel >= 4) return "critical";
+  if (pressureLevel >= 2) return "warning";
+  return "ok";
+}
+
+/** RAM's level: the kernel's pressure level where the host reports one, else the used share. */
+export function ramLevel(ramPercent: number | null, pressureLevel?: number): Level {
+  return kernelLevel(pressureLevel) ?? levelOf("ram", ramPercent);
+}
+
+/** Swap adds to pressure only while memory is tight: kernel pressure where reported, else RAM near its warning line. */
+export function swapMatters(ramPercent: number, pressureLevel?: number): boolean {
+  const kernel = kernelLevel(pressureLevel);
+  return kernel === null ? ramPercent >= THRESHOLDS.ram.warning - 5 : kernel !== "ok";
+}
+
+/**
+ * Swap's level. Off while memory is not tight. Where the kernel reports a level, swap never reads
+ * worse than it: macOS grows swap on demand, so a full swap file alone is not an emergency.
+ */
+export function swapLevel(swapPercent: number | null, ramPercent: number, pressureLevel?: number): Level {
+  if (!swapMatters(ramPercent, pressureLevel)) return "ok";
+  const own = levelOf("swap", swapPercent);
+  const kernel = kernelLevel(pressureLevel);
+  return kernel !== null && rank[own] > rank[kernel] ? kernel : own;
+}
+
 export interface PressureInput {
-  memory: { totalBytes: number; usedBytes: number; swapTotalBytes: number; swapUsedBytes: number };
+  memory: { totalBytes: number; usedBytes: number; swapTotalBytes: number; swapUsedBytes: number; pressureLevel?: number };
   disk: { usedBytes: number; availableBytes: number };
 }
 
@@ -62,9 +95,9 @@ export function pressureOf(input: PressureInput): Pressure {
   const add = (resource: PressureItem["resource"], percent: number, level: Level) => {
     if (level !== "ok") items.push({ resource, percent, level });
   };
-  add("ram", ram, levelOf("ram", ram));
+  add("ram", ram, ramLevel(ram, input.memory.pressureLevel));
   // Swap filling up only matters while RAM is also nearly gone.
-  if (input.memory.swapTotalBytes > 0 && ram >= THRESHOLDS.ram.warning - 5) add("swap", swap, levelOf("swap", swap));
+  if (input.memory.swapTotalBytes > 0) add("swap", swap, swapLevel(swap, ram, input.memory.pressureLevel));
   add("disk", disk, levelOf("disk", disk));
   items.sort((a, b) => rank[b.level] - rank[a.level] || b.percent - a.percent);
   return { level: items[0]?.level ?? "ok", items };

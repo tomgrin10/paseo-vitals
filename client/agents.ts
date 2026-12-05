@@ -1,10 +1,6 @@
 /**
- * The one agent directory this client bundle keeps, shared by every composer pill.
- *
- * Both the Smart Compact pill and the Session Guard pill need to know which agents
- * exist and which workspace each sits in, since a pill registration bakes in its
- * workspace. Following the host's agents twice would open two observations of the
- * same directory; this opens one and lets each pill read it.
+ * One agent directory, opened only while an enabled pressure warning needs it.
+ * Every warning pill shares it; healthy hosts and disabled warnings open no list.
  *
  * It must be an *owned* observation, `agents.list({ subscribe: {}, signal })`: bare
  * `agents.subscribe()` only listens to observations this API instance already holds,
@@ -25,6 +21,8 @@ export interface DirectoryAgent {
 }
 
 export interface AgentDirectory {
+  /** Start only while warning pills can be shown; false aborts and releases the list. */
+  setEnabled(enabled: boolean): void;
   current(): ReadonlyMap<string, DirectoryAgent>;
   /** Called after every change; read `current()` for the new state. */
   subscribe(listener: () => void): () => void;
@@ -76,7 +74,51 @@ function same(a: DirectoryAgent | undefined, b: DirectoryAgent): boolean {
   return a !== undefined && a.workspaceId === b.workspaceId && a.closed === b.closed && a.usedTokens === b.usedTokens && a.maxTokens === b.maxTokens;
 }
 
+type Observation = Omit<AgentDirectory, "setEnabled">;
+
 export function observeAgents(client: PluginClientContext): AgentDirectory {
+  const empty = new Map<string, DirectoryAgent>();
+  const listeners = new Set<() => void>();
+  let active: Observation | null = null;
+  let off: (() => void) | null = null;
+  let stopped = false;
+  let version = 0;
+  const notify = () => {
+    version += 1;
+    for (const listener of [...listeners]) listener();
+  };
+  return {
+    current: () => active?.current() ?? empty,
+    version: () => version,
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    setEnabled(enabled) {
+      if (stopped || enabled === (active !== null)) return;
+      if (enabled) {
+        active = startObservation(client);
+        off = active.subscribe(notify);
+      } else {
+        const previous = active;
+        active = null;
+        off?.();
+        off = null;
+        void previous?.dispose();
+      }
+      notify();
+    },
+    async dispose() {
+      if (stopped) return;
+      stopped = true;
+      off?.();
+      off = null;
+      listeners.clear();
+      const previous = active;
+      active = null;
+      await previous?.dispose();
+    },
+  };
+}
+
+function startObservation(client: PluginClientContext): Observation {
   const agents = new Map<string, DirectoryAgent>();
   const listeners = new Set<() => void>();
   const lifetime = new AbortController();

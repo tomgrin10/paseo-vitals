@@ -17,7 +17,8 @@ import { AGENT_PANEL_ID, dashboard } from "./client/surface";
 export default function contribute(client: PluginClientContext) {
   // Paseo 0.16 pushes the meters (`client.subscribe`); older hosts read them every five seconds.
   const live = createLive(() => client.rpc(vitalsPulse, {}), PULSE_POLL_MS, pulseStreamOf(client, vitalsPulseStream));
-  let display: Display = DEFAULT_DISPLAY;
+  // Wait for the saved warning preference before opening any agent directory.
+  let display: Display = { ...DEFAULT_DISPLAY, showPressurePill: false };
 
   const removeScreen = client.addScreen({ id: "dashboard", title: "Host vitals", Component: dashboard(client, live) });
   const removePanel = client.addAgentPanel({ id: AGENT_PANEL_ID, title: "Vitals", icon: "Gauge", Component: agentPanel(client) });
@@ -41,7 +42,7 @@ export default function contribute(client: PluginClientContext) {
   const agents = observeAgents(client);
   const pills = contributePressurePill(client, live, agents, () => display.showPressurePill);
   // The pill must know about pressure with nothing else open, so it keeps the light poll alive.
-  let releasePillWatch: (() => void) | null = live.watch();
+  let releasePillWatch: (() => void) | null = null;
 
   const removeDisplay = contributeDisplay(client, (values) => {
     display = values;

@@ -39,6 +39,8 @@ paseo plugin install paseo-vitals
 
 **When RAM or disk runs low.** At 90% (on macOS, for RAM: when the system reports memory pressure), every open agent's composer gets a pill such as **RAM 95% · Disk 94%**, and the sidebar row gets the same chip. The pill names what is using the most RAM, so you know which agent to stop or archive. It goes away when the pressure does.
 
+**With Follow-up.** When RAM or disk passes 95% and Follow-up is installed, it shows once in Follow-up's Needs you instead, and the composer pill and the sidebar row's badge leave that resource to it; the meters and the dashboard still show it. Below 95%, or without Follow-up (or with a version too old for it), the pill and badge work as above.
+
 ![The pressure pill RAM 95% · Disk 94% on the composer, opened: RAM and disk are almost out, RAM 95% with 1.7 GiB left, disk 94% with 12 GiB free, and the three agents using the most RAM](docs/media/vitals-pressure.png)
 
 On a phone the same screens open as sheets:

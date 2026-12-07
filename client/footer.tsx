@@ -1,6 +1,6 @@
 import type { PluginPopoverProps, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useState } from "react";
+import { useState, type ComponentType } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent, type PressableStateCallbackType } from "react-native";
 
 import { formatDuration, formatPercent } from "../shared/format";
@@ -10,6 +10,7 @@ import { Instrument, readingsOf } from "./instruments";
 import { Button, text } from "./kit";
 import { useLive, type Live } from "./live";
 import { tabular } from "./theme";
+import type { PopoverCanvasProps } from "./popover-canvas/index";
 
 const ICON = 14;
 const FONT = 12;
@@ -23,33 +24,45 @@ const ICONS = { cpu: "Cpu", ram: "MemoryStick", swap: "ArrowDownUp", disk: "Hard
  * Sidebar footer: CPU, RAM and disk as tiny meters with fixed-width numbers (changing digits
  * never shift the line), coloured only past a threshold. Opens the history popover.
  */
-export function footerItem(live: Live) {
+export function footerItem(live: Live, PhoneCanvas: ComponentType<PopoverCanvasProps>) {
   function HistoryPopover({ theme, layout, close, openScreen }: PluginPopoverProps) {
     useLive(live);
     const c = theme.colors;
     const t = text(c);
     const pulse = live.pulse();
     const pressure = live.pressure();
+    const open = (
+      <Button theme={theme} kind="secondary" icon="Gauge" title="Open Host vitals" compact={layout.compact} grow={layout.compact}
+        onPress={() => { close(); openScreen({ screenId: "dashboard" }); }} />
+    );
+    const readings = pulse ? (
+      <>
+        <View style={{ gap: 2 }}>
+          <Text numberOfLines={1} style={t.title}>{pulse.hostname}</Text>
+          <Text style={t.meta}>
+            {pressure.level === "ok" ? null : <Text style={{ color: levelText(c, pressure.level), fontWeight: "600" }}>{pressureHeadline(pressure)} · </Text>}
+            up {formatDuration(pulse.uptimeSeconds)}
+          </Text>
+        </View>
+        {readingsOf(pulse).map((reading) => <Instrument key={reading.key} theme={theme} reading={reading} wide={false} />)}
+        <Text style={t.small}>Last five minutes, every five seconds.</Text>
+      </>
+    ) : (
+      <Text style={t.meta}>{live.error() ? `Can't read this host: ${live.error()}` : "Reading this host…"}</Text>
+    );
+    // On phones the sheet is the surface: no second card inside it. Paseo 0.20 no longer pads or scrolls the sheet,
+    // so the canvas does; the 4px inset keeps the old 16px edge on every Paseo.
+    if (layout.compact) {
+      return (
+        <PhoneCanvas footer={<View style={{ paddingHorizontal: 4 }}>{open}</View>}>
+          <View style={{ paddingHorizontal: 4, gap: 18 }}>{readings}</View>
+        </PhoneCanvas>
+      );
+    }
     return (
-      // On phones the sheet is the surface: no second card inside it.
-      <View style={layout.compact ? { paddingHorizontal: 4, gap: 18 } : { width: 320, padding: 14, gap: 18, backgroundColor: c.surface1 }}>
-        {pulse ? (
-          <>
-            <View style={{ gap: 2 }}>
-              <Text numberOfLines={1} style={t.title}>{pulse.hostname}</Text>
-              <Text style={t.meta}>
-                {pressure.level === "ok" ? null : <Text style={{ color: levelText(c, pressure.level), fontWeight: "600" }}>{pressureHeadline(pressure)} · </Text>}
-                up {formatDuration(pulse.uptimeSeconds)}
-              </Text>
-            </View>
-            {readingsOf(pulse).map((reading) => <Instrument key={reading.key} theme={theme} reading={reading} wide={false} />)}
-            <Text style={t.small}>Last five minutes, every five seconds.</Text>
-          </>
-        ) : (
-          <Text style={t.meta}>{live.error() ? `Can't read this host: ${live.error()}` : "Reading this host…"}</Text>
-        )}
-        <Button theme={theme} kind="secondary" icon="Gauge" title="Open Host vitals" compact={layout.compact} grow={layout.compact}
-          onPress={() => { close(); openScreen({ screenId: "dashboard" }); }} />
+      <View style={{ width: 320, padding: 14, gap: 18, backgroundColor: c.surface1 }}>
+        {readings}
+        {open}
       </View>
     );
   }

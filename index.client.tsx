@@ -9,6 +9,7 @@ import { observeAgents } from "./client/agents";
 import { levelText } from "./client/charts";
 import { DEFAULT_DISPLAY, contributeDisplay, type Display } from "./client/display";
 import { footerItem } from "./client/footer";
+import { phoneCanvas } from "./client/canvas";
 import { Chip } from "./client/kit";
 import { PULSE_POLL_MS, createLive, pulseStreamOf, useLive } from "./client/live";
 import { contributePressurePill } from "./client/pill";
@@ -34,7 +35,7 @@ export default function contribute(client: PluginClientContext) {
         trailing={pressure.level === "ok" ? undefined : <Chip theme={theme} label={pressureLabel(pressure)} color={levelText(theme.colors, pressure.level)} />} />
     );
   }
-  const Footer = footerItem(live);
+  const Footer = footerItem(live, phoneCanvas(client));
   const sidebar = sidebarVisibility(() => client.addSidebarHeaderItem({ id: "vitals", title: "Host vitals", Component: VitalsRow }));
   const footer = sidebarVisibility(() => client.addSidebarFooterItem({ id: "vitals-meters", title: "Host vitals meters", Component: Footer }));
   // Register before the saved preference arrives, so an already-open route resolves on first render.

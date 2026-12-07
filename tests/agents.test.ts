@@ -78,7 +78,7 @@ test("the actual pill controller opens no agent traffic while healthy or disable
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const module = { exports: {} as { contributePressurePill: Function } };
-  new Function("require", "module", "exports", source)((id: string) => id === "../shared/pressure" ? { pressureLabel, pressureHeadline } : id === "../shared/attention" ? { pillPressure } : {}, module, module.exports);
+  new Function("require", "module", "exports", source)((id: string) => id === "../shared/pressure" ? { pressureLabel, pressureHeadline } : id === "../shared/attention" ? { pillPressure } : id === "./canvas" ? { phoneCanvas: () => () => null } : {}, module, module.exports);
   const f = fixture();
   let enabled = false;
   let level = "ok";

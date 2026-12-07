@@ -13,6 +13,7 @@ import { Button, errorText, text } from "./kit";
 import { useLive, type Live } from "./live";
 import { Spinner } from "./motion";
 import { tabular } from "./theme";
+import { phoneCanvas } from "./canvas";
 
 interface Consumer { key: string; name: string; kind: string; bytes: number }
 
@@ -36,6 +37,7 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
   const shown = (): Pressure => pillPressure(live.pressure(), new Set(live.pulse()?.inbox ?? []));
   const registrations = new Map<string, PluginButtonRegistration>();
   let label = "";
+  const Canvas = phoneCanvas(client);
 
   function PillIcon({ size, color, theme }: PluginButtonIconProps) {
     useLive(live);
@@ -62,11 +64,8 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
     const ramTight = pressure.items.some((item) => item.resource !== "disk");
     const diskTight = pressure.items.some((item) => item.resource === "disk");
     const pulse = live.pulse();
-    return (
-      <View style={{ width: layout.compact ? undefined : 360, gap: 12, padding: layout.compact ? 4 : 14, paddingTop: layout.compact ? 0 : 14 }}>
-        {!layout.compact ? <Text style={[t.title, { color: levelText(c, pressure.level === "ok" ? "ok" : pressure.level) }]}>{pressureHeadline(pressure)}</Text> : null}
-        {/* The host popover is a fixed ~440px box: the body scrolls, the action stays pinned below it. */}
-        <ScrollView style={layout.compact ? undefined : { maxHeight: 300 }} contentContainerStyle={{ gap: 14 }}>
+    const readings = (
+      <>
         {items.map((item) => (
           <View key={item.resource} style={{ gap: 5 }}>
             <View style={{ flexDirection: "row", gap: 8 }}>
@@ -95,9 +94,27 @@ export function contributePressurePill(client: PluginClientContext, live: Live, 
           </View>
         ) : null}
         {diskTight ? <Text style={t.meta}>Vitals doesn't measure what fills the disk. Docker images and build caches are common: <Text style={{ color: c.foreground }}>docker system df</Text> shows them.</Text> : null}
-        </ScrollView>
-        <Button theme={theme} title="Open Host vitals" icon="Gauge" compact={layout.compact} grow={layout.compact}
-          onPress={() => { close(); client.openScreen({ screenId: "dashboard" }); }} />
+      </>
+    );
+    const open = (
+      <Button theme={theme} title="Open Host vitals" icon="Gauge" compact={layout.compact} grow={layout.compact}
+        onPress={() => { close(); client.openScreen({ screenId: "dashboard" }); }} />
+    );
+    if (layout.compact) {
+      // The sheet carries the title. Paseo 0.20 no longer pads or scrolls it, so the canvas does; the 4px inset keeps
+      // the old 16px edge on every Paseo.
+      return (
+        <Canvas footer={<View style={{ paddingHorizontal: 4 }}>{open}</View>}>
+          <View style={{ gap: 14, paddingHorizontal: 4 }}>{readings}</View>
+        </Canvas>
+      );
+    }
+    return (
+      <View style={{ width: 360, gap: 12, padding: 14 }}>
+        <Text style={[t.title, { color: levelText(c, pressure.level === "ok" ? "ok" : pressure.level) }]}>{pressureHeadline(pressure)}</Text>
+        {/* The host popover is a fixed ~440px box: the body scrolls, the action stays pinned below it. */}
+        <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ gap: 14 }}>{readings}</ScrollView>
+        {open}
       </View>
     );
   }

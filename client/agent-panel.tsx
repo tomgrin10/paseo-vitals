@@ -5,18 +5,21 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { formatBytes, formatPercent, plural } from "../shared/format";
-import { vitalsAgent, type AgentTree } from "../shared/vitals";
+import { type AgentTree } from "../shared/vitals";
+import { watchAgentTree } from "./agent-feed";
 import { History, InkBar, ink, type HistoryPoint } from "./charts";
 import { Card, IconButton, errorText, text } from "./kit";
 import { Skeleton } from "./motion";
 import { mono, tabular } from "./theme";
 
-const POLL_MS = 5_000;
+/** Two readings closer than this are the same sample (the first read racing the first push). */
+const SAME_SAMPLE_MS = 1_000;
 const KEEP = 60;
 
 /**
  * The Vitals agent panel: one agent's process tree with memory and CPU, and how both moved while
- * the panel was open. Polls only while mounted; reads the shared /proc collection, never Docker.
+ * the panel was open. Pushed per pulse sample on Paseo 0.16+, read every 5 s otherwise, only while mounted; reads the
+ * shared /proc collection, never Docker.
  */
 export function agentPanel(client: PluginClientContext) {
   return function VitalsAgentPanel({ theme, params, layout }: PluginAgentPanelProps) {
@@ -29,18 +32,20 @@ export function agentPanel(client: PluginClientContext) {
     const [, bump] = useState(0);
 
     useEffect(() => {
-      let live = true;
       history.current = [];
-      const read = () => client.rpc(vitalsAgent, { agentId: params.agentId }).then((next) => {
-        if (!live) return;
-        history.current = [...history.current, { at: Date.parse(next.capturedAt), rss: next.rssBytes, cpu: next.cpuPercent }].slice(-KEEP);
-        setTree(next);
-        setError(null);
-        bump((n) => n + 1);
-      }, (cause: unknown) => { if (live) setError(errorText(cause)); });
-      void read();
-      const timer = setInterval(() => void read(), POLL_MS);
-      return () => { live = false; clearInterval(timer); };
+      return watchAgentTree(client, params.agentId, {
+        tree(next) {
+          const point = { at: Date.parse(next.capturedAt), rss: next.rssBytes, cpu: next.cpuPercent };
+          // The first read and the first push can land a moment apart: one point, not two.
+          const last = history.current.at(-1);
+          const kept = last && point.at - last.at < SAME_SAMPLE_MS ? history.current.slice(0, -1) : history.current;
+          history.current = [...kept, point].slice(-KEEP);
+          setTree(next);
+          setError(null);
+          bump((n) => n + 1);
+        },
+        error(cause) { setError(errorText(cause)); },
+      });
     }, [params.agentId]);
 
     // Scaled to a little above its own peak, so a steady tree reads as steady, not as maxed out.

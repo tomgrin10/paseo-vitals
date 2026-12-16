@@ -177,3 +177,14 @@ export type VitalsPulse = z.infer<typeof vitalsPulse.output>;
 export type PulseSample = z.infer<typeof PulseSampleSchema>;
 export type AgentTree = z.infer<typeof vitalsAgent.output>;
 export type AgentProcess = z.infer<typeof AgentProcessSchema>;
+
+/**
+ * One agent's process tree, pushed (Paseo 0.16 plugin subscriptions): a tree on subscribe and one per pulse sample while
+ * the agent panel stays open. Plain contract object for the same reason as `vitalsPulseStream`. Older hosts, and a
+ * refused or dropped stream, read `vitals.agent` every five seconds.
+ */
+export const vitalsAgentStream = {
+  name: "vitals.agent-stream",
+  input: vitalsAgent.input,
+  event: vitalsAgent.output,
+} as const;

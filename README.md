@@ -53,8 +53,6 @@ On a phone the same screens open as sheets:
 
 Turn the sidebar row, the footer meters or the composer warning off in **Settings → Plugins → Vitals → Display**.
 
-Agents can read the same snapshot with the `vitals_host_snapshot` tool.
-
 ## How it works
 
 The meters, their history and the composer warning come from a light sampler that reads host CPU and RAM every five seconds, and disk space every 30 seconds. Linux uses `/proc/stat` and `/proc/meminfo`; macOS uses host CPU counters, `memory_pressure -Q` and one `sysctl` call for `kern.memorystatus_vm_pressure_level` and `vm.swapusage`, and checks the Data volume for disk space. The sampler runs only while a meter, the dashboard or the warning is watching. The dashboard reads processes from `/proc` on Linux or `ps` on macOS and calls `docker stats` at most once per refresh, cached for three seconds. The agent panel shares that process reading and never calls Docker.
@@ -62,6 +60,15 @@ The meters, their history and the composer warning come from a light sampler tha
 Memory is resident set size (RSS). Shared pages count once in every process that maps them, so the parts of the memory bar are scaled to fit when they add up to more than the RAM in use. Reclaimable file cache is not counted as used.
 
 Vitals only watches; it never stops or changes a process. Linux and macOS hosts support per-process detail; Windows hosts get host totals. Docker failures are not fatal. On macOS, the usual Docker Desktop and Homebrew CLI directories are also searched when the app has a minimal `PATH`.
+
+## For agents
+
+- `vitals_host_snapshot` returns the same snapshot as the Host vitals page: CPU, RAM, swap and disk, agents by memory
+  with their titles, Docker containers with their names and health, and the largest processes. Environment variables
+  and process command lines are never included. Read only: no tool stops or changes a process.
+
+The result reaches the calling agent and its model provider. The tool reaches interactive Claude and Codex sessions;
+set the agent label `plugin-tools/enabled` to `"false"` to turn it off for one agent.
 
 ## Data and access
 

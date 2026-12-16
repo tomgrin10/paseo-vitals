@@ -13,6 +13,7 @@ import { phoneCanvas } from "./client/canvas";
 import { Chip } from "./client/kit";
 import { PULSE_POLL_MS, createLive, pulseStreamOf, useLive } from "./client/live";
 import { contributePressurePill } from "./client/pill";
+import { supportsPillItem, visibleAgents } from "./client/pill-item";
 import { sidebarVisibility } from "./client/sidebar-visibility";
 import { AGENT_PANEL_ID, dashboard } from "./client/surface";
 
@@ -42,7 +43,9 @@ export default function contribute(client: PluginClientContext) {
   sidebar.set(true);
   footer.set(true);
 
-  const agents = observeAgents(client);
+  // Paseo 0.20+: the pill learns which agents are on screen from the host (`useAgent`), so nothing is listed.
+  // Older hosts list agents, and only while a warning shows.
+  const agents = supportsPillItem(client) ? visibleAgents(client) : observeAgents(client);
   const pills = contributePressurePill(client, live, agents, () => display.showPressurePill);
   // The pill must know about pressure with nothing else open, so it keeps the light poll alive.
   let releasePillWatch: (() => void) | null = null;

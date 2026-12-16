@@ -32,7 +32,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types server/collect.test.ts tests/*.test.ts",
-    "verify": "npm run typecheck && npm test && node --test --experimental-strip-types agent-tools.test.mjs && node --test native-tools.test.mjs release-channel.test.mjs && node --test scripts/release-notes.test.mjs && node --test display-feed.test.mjs && paseo-kit vendor --check settings-feed-client client/settings-feed && paseo-kit vendor --check settings-feed-server server/settings-feed && paseo-kit vendor --check call-plugin server/call-plugin && paseo-kit vendor --check daemon-endpoint server/daemon-endpoint && paseo-kit vendor --check popover-canvas client/popover-canvas"
+    "verify": "npm run typecheck && npm test && node --test --experimental-strip-types agent-tools.test.mjs && node --test native-tools.test.mjs release-channel.test.mjs tests/no-listing.test.mjs && node --test scripts/release-notes.test.mjs && node --test display-feed.test.mjs && paseo-kit vendor --check settings-feed-client client/settings-feed && paseo-kit vendor --check settings-feed-server server/settings-feed && paseo-kit vendor --check call-plugin server/call-plugin && paseo-kit vendor --check daemon-endpoint server/daemon-endpoint && paseo-kit vendor --check popover-canvas client/popover-canvas"
   },
   "devDependencies": {
     "@getpaseo/client": "0.14.0",

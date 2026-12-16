@@ -2,6 +2,7 @@ import { registerSettingsFeed } from "./server/settings-feed/index";
 import { displayFeed, displayPreferences } from "./shared/display";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 
+import { createAgentStreams, serveAgentStream } from "./server/agent-stream.ts";
 import { collectAgentTree } from "./server/collect.ts";
 import { contributeAgentTools, snapshot } from "./server/native-tools.ts";
 import { createPulse } from "./server/pulse.ts";
@@ -18,6 +19,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(vitalsPulse, () => pulse.read());
   server.handle(vitalsAgent, ({ agentId }) => collectAgentTree(agentId));
   servePulseStream(server, pulse);
+  serveAgentStream(server, createAgentStreams((onSample) => pulse.watch(onSample), collectAgentTree));
 
   return () => {
     stopDisplayFeed();
@@ -48,3 +50,4 @@ export function servePulseStream(server: PluginServerContext, pulse: Pulse) {
     // An older host that can't register subscriptions keeps the five-second reads.
   }
 }
+

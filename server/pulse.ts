@@ -1,12 +1,12 @@
 import os from "node:os";
 
 import { share } from "../shared/pressure.ts";
-import type { PulseSample, VitalsPulse } from "../shared/vitals.ts";
+import { PULSE_HISTORY, type PulseSample, type VitalsPulse } from "../shared/vitals.ts";
 import { percent, readDisk, readMemory, readSystemCpu } from "./collect.ts";
 import { fixture } from "./fixture.ts";
 
 export const PULSE_INTERVAL_MS = 5_000;
-export const PULSE_HISTORY = 60;
+export { PULSE_HISTORY };
 /** Nobody has asked for this long: stop sampling and forget the history. */
 export const PULSE_IDLE_MS = 60_000;
 /** Disk usage moves slowly; no need to ask the kernel every five seconds. */

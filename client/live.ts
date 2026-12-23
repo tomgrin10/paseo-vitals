@@ -1,12 +1,12 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { pressureOf, type Pressure } from "../shared/pressure.ts";
-import type { VitalsPulse } from "../shared/vitals.ts";
+import { wholePulse, type PushedPulse, type VitalsPulse } from "../shared/vitals.ts";
 
 export const PULSE_POLL_MS = 5_000;
 
 /** Pushed pulses (Paseo 0.16): calls `onPulse` per sample until released; `onClosed` if the daemon ends it. */
-export type PulseStream = (onPulse: (pulse: VitalsPulse) => void, onClosed: (error?: Error) => void) => { release(): void; ready: Promise<void> };
+export type PulseStream = (onPulse: (pulse: PushedPulse) => void, onClosed: (error?: Error) => void) => { release(): void; ready: Promise<void> };
 
 /** How long a dropped stream waits before subscribing again, polling meanwhile. */
 export const STREAM_RETRY_MS = 15_000;
@@ -57,6 +57,13 @@ export function createLive(read: () => Promise<VitalsPulse>, intervalMs = PULSE_
     notify();
   };
 
+  /** A pushed reading carries only the newest samples; one that doesn't join what's here is read whole. */
+  const acceptPushed = (next: PushedPulse) => {
+    const whole = wholePulse(pulse?.history ?? [], next);
+    if (whole) accept(whole);
+    else void refresh();
+  };
+
   let subscription: { release(): void } | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
   /** Set when the daemon refused the stream: poll from then on. */
@@ -95,7 +102,7 @@ export function createLive(read: () => Promise<VitalsPulse>, intervalMs = PULSE_
       }, retryMs);
     };
     try {
-      handle = stream(accept, closed);
+      handle = stream(acceptPushed, closed);
     } catch {
       streamRefused = true;
       startPolling();
@@ -170,14 +177,14 @@ export function useLive(live: Live): number {
   return useSyncExternalStore(live.subscribe, live.version, live.version);
 }
 
-type SubscribeFn = (contract: unknown, input: object, onEvent: (event: VitalsPulse) => void, options: { onClosed(closed: { error?: Error }): void }) => (() => void) & { ready: Promise<void> };
+type SubscribeFn = (contract: unknown, input: object, onEvent: (event: PushedPulse) => void, options: { onClosed(closed: { error?: Error }): void }) => (() => void) & { ready: Promise<void> };
 
 /** The pushed pulse through `client.subscribe` (Paseo 0.16), or undefined on a host without it. */
 export function pulseStreamOf(client: unknown, contract: unknown): PulseStream | undefined {
   const subscribe = (client as { subscribe?: unknown } | null)?.subscribe;
   if (typeof subscribe !== "function") return undefined;
   return (onPulse, onClosed) => {
-    const handle = (subscribe as SubscribeFn).call(client, contract, {}, onPulse, { onClosed: ({ error }) => onClosed(error) });
+    const handle = (subscribe as SubscribeFn).call(client, contract, { newest: true }, onPulse, { onClosed: ({ error }) => onClosed(error) });
     return { release: () => handle(), ready: handle.ready };
   };
 }

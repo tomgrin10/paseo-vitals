@@ -136,7 +136,31 @@ test("pulseStreamOf feature-detects client.subscribe", async () => {
   const seen: unknown[] = [];
   const handle = pulseStreamOf(client, contract)!((p) => seen.push(p), (e) => seen.push(e?.message));
   handle.release();
-  assert.deepEqual(calls, [[true, contract, {}], "released"]);
+  assert.deepEqual(calls, [[true, contract, { newest: true }], "released"]);
   assert.equal(seen.length, 2);
   assert.equal(seen[1], "x");
+});
+
+const sampled = (from: number, count: number) => Array.from({ length: count }, (_, n) => ({ at: (from + n) * 5_000, cpuPercent: 1, memoryPercent: 2, swapPercent: 0 }));
+
+test("pushed samples join the history already here, and a reading that doesn't join is read whole", async () => {
+  let reads = 0;
+  let push!: (p: unknown) => void;
+  const stream = (onPulse: (p: unknown) => void) => { push = onPulse; return { release() {}, ready: Promise.resolve() }; };
+  const live = createLive(async () => { reads += 1; return { ...pulse(20), history: sampled(100, 60) }; }, 10_000, stream as never);
+  const release = live.watch();
+  push({ ...pulse(10), history: sampled(0, 60) });
+  push({ ...pulse(11), historySince: 59 * 5_000, history: sampled(60, 1) });
+  assert.deepEqual(live.pulse()?.history, sampled(1, 60), "five minutes, the oldest sample gone");
+  assert.equal(live.pulse()?.memory.usedBytes, 11);
+  assert.equal("historySince" in live.pulse()!, false);
+  push({ ...pulse(12), historySince: 60 * 5_000, history: [] });
+  assert.deepEqual(live.pulse()?.history, sampled(1, 60), "a push with no new sample keeps them");
+  assert.equal(reads, 0);
+  push({ ...pulse(13), historySince: 90 * 5_000, history: sampled(91, 1) });
+  await tick(5);
+  assert.equal(reads, 1);
+  assert.deepEqual(live.pulse()?.history, sampled(100, 60));
+  release();
+  live.dispose();
 });

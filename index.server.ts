@@ -7,7 +7,7 @@ import { collectAgentTree } from "./server/collect.ts";
 import { contributeAgentTools, snapshot } from "./server/native-tools.ts";
 import { createPulse } from "./server/pulse.ts";
 import { vitalsAttention } from "./server/follow-up.ts";
-import { vitalsAgent, vitalsPulse, vitalsPulseStream, vitalsSnapshot } from "./shared/vitals.ts";
+import { newestOf, vitalsAgent, vitalsPulse, vitalsPulseStream, vitalsSnapshot } from "./shared/vitals.ts";
 
 export default function contribute(server: PluginServerContext) {
   const stopDisplayFeed = registerSettingsFeed(server, displayFeed, server.registerSettings(displayPreferences));
@@ -41,9 +41,16 @@ type SubscriptionHandle = (contract: typeof vitalsPulseStream, handler: (input: 
  */
 export function servePulseStream(server: PluginServerContext, pulse: Pulse) {
   try {
-    (server.handle as unknown as SubscriptionHandle)(vitalsPulseStream, (_input, { push, signal }) => {
+    (server.handle as unknown as SubscriptionHandle)(vitalsPulseStream, (input, { push, signal }) => {
       if (signal.aborted) return;
-      const release = pulse.watch((next) => { void push(next).catch(() => undefined); });
+      const newest = (input as { newest?: boolean } | null)?.newest === true;
+      let sent: number | null = null;
+      const release = pulse.watch((next) => {
+        const event = newest ? newestOf(next, sent) : next;
+        sent = next.history.at(-1)?.at ?? null;
+        // One that didn't arrive: the next carries the whole history again.
+        void push(event).catch(() => { sent = null; });
+      });
       signal.addEventListener("abort", release, { once: true });
     });
   } catch {

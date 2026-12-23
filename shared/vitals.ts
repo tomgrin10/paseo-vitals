@@ -166,14 +166,37 @@ export const vitalsAgent = defineRpc({
  * one per sample while the subscription stays open. Built as the plain contract object
  * `defineSubscription` returns, because 0.14/0.15 have no `defineSubscription` to call. Older hosts
  * keep reading `vitals.pulse` every five seconds.
+ *
+ * With `newest`, only the first reading carries the whole history. Later ones say `historySince`, the
+ * `at` of the last sample sent before, and `history` has only the samples after it. Without it (a
+ * client from before), and from a server from before, every reading carries the whole history.
  */
 export const vitalsPulseStream = {
   name: "vitals.pulse-stream",
-  input: z.object({}),
-  event: vitalsPulse.output,
+  input: z.object({ newest: z.boolean().optional() }),
+  event: vitalsPulse.output.extend({ historySince: z.number().optional() }),
 } as const;
 
+/** How many samples the history keeps: five minutes. */
+export const PULSE_HISTORY = 60;
+
+/** `next` as pushed to a subscriber that has every sample up to `sent` (null: none yet). */
+export function newestOf(next: VitalsPulse, sent: number | null): PushedPulse {
+  if (sent === null || !next.history.some((sample) => sample.at === sent)) return next;
+  return { ...next, historySince: sent, history: next.history.filter((sample) => sample.at > sent) };
+}
+
+/** A pushed reading with its whole history, given the samples known; null when they don't reach it. */
+export function wholePulse(known: readonly PulseSample[], pushed: PushedPulse): VitalsPulse | null {
+  const { historySince, ...next } = pushed;
+  if (historySince === undefined) return next;
+  const last = known.findIndex((sample) => sample.at === historySince);
+  if (last < 0) return null;
+  return { ...next, history: [...known.slice(0, last + 1), ...next.history].slice(-PULSE_HISTORY) };
+}
+
 export type VitalsPulse = z.infer<typeof vitalsPulse.output>;
+export type PushedPulse = z.infer<typeof vitalsPulseStream.event>;
 export type PulseSample = z.infer<typeof PulseSampleSchema>;
 export type AgentTree = z.infer<typeof vitalsAgent.output>;
 export type AgentProcess = z.infer<typeof AgentProcessSchema>;

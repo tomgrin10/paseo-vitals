@@ -1,6 +1,8 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
+import { StoppedPluginSchema } from "./stopped.ts";
+
 const NullablePercentSchema = z.number().min(0).nullable();
 
 export const AgentUsageSchema = z.object({
@@ -130,6 +132,8 @@ export const vitalsPulse = defineRpc({
     history: z.array(PulseSampleSchema),
     /** Item keys ("ram", "disk") Follow-up confirmed it shows in Needs you. Absent or [] without Follow-up. */
     inbox: z.array(z.string()).optional(),
+    /** Plugins that stopped and didn't come back. Absent when none did, and on a Paseo that can't tell. */
+    stopped: z.array(StoppedPluginSchema).optional(),
   }),
 });
 

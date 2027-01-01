@@ -5,24 +5,29 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { createAgentStreams, serveAgentStream } from "./server/agent-stream.ts";
 import { collectAgentTree } from "./server/collect.ts";
 import { contributeAgentTools, snapshot } from "./server/native-tools.ts";
+import { handleStopped, watchPlugins } from "./server/stopped-plugins.ts";
 import { createPulse } from "./server/pulse.ts";
 import { vitalsAttention } from "./server/follow-up.ts";
 import { newestOf, vitalsAgent, vitalsPulse, vitalsPulseStream, vitalsSnapshot } from "./shared/vitals.ts";
 
 export default function contribute(server: PluginServerContext) {
   const stopDisplayFeed = registerSettingsFeed(server, displayFeed, server.registerSettings(displayPreferences));
-  const removeTools = contributeAgentTools(server);
+  // Plugins that stopped and didn't come back: on every reading, and one notification each. Null before Paseo 0.23.
+  const plugins = watchPlugins(server, () => void pulse.pushNow());
+  const removeTools = contributeAgentTools(server, plugins);
   // RAM or disk at 95% also goes to Follow-up's Needs you; when it's taken, the composer pill leaves it there.
   const attention = vitalsAttention(() => void pulse.pushNow());
-  const pulse = createPulse(undefined, undefined, attention);
+  const pulse = createPulse(undefined, undefined, { ...attention, stoppedPlugins: () => plugins?.stopped() ?? [] });
   server.handle(vitalsSnapshot, (_input, { paseo }) => snapshot(paseo));
   server.handle(vitalsPulse, () => pulse.read());
   server.handle(vitalsAgent, ({ agentId }) => collectAgentTree(agentId));
+  handleStopped(server, plugins);
   servePulseStream(server, pulse);
   serveAgentStream(server, createAgentStreams((onSample) => pulse.watch(onSample), collectAgentTree));
 
   return () => {
     stopDisplayFeed();
+    plugins?.stop();
     pulse.stop();
     attention.stop();
     removeTools();

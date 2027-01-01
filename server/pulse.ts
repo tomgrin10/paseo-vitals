@@ -2,6 +2,7 @@ import os from "node:os";
 
 import { share } from "../shared/pressure.ts";
 import { PULSE_HISTORY, type PulseSample, type VitalsPulse } from "../shared/vitals.ts";
+import type { StoppedPlugin } from "../shared/stopped.ts";
 import { percent, readDisk, readMemory, readSystemCpu } from "./collect.ts";
 import { fixture } from "./fixture.ts";
 
@@ -47,6 +48,8 @@ export interface PulseHooks {
   stopped?(): void;
   /** Item keys Follow-up shows in Needs you, carried on every reading. */
   inbox?(): readonly string[];
+  /** Plugins that stopped and didn't come back; left off the reading when there are none. */
+  stoppedPlugins?(): readonly StoppedPlugin[];
 }
 
 export function createPulse(source: PulseSource = systemSource, clock: PulseClock = systemClock, hooks: PulseHooks = {}) {
@@ -110,9 +113,10 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
   };
 
   async function current(): Promise<VitalsPulse> {
-    const inbox = hooks.inbox ? { inbox: [...hooks.inbox()] } : {};
+    const gone = hooks.stoppedPlugins?.() ?? [];
+    const extra = { ...(hooks.inbox ? { inbox: [...hooks.inbox()] } : {}), ...(gone.length ? { stopped: [...gone] } : {}) };
     const staged = fixture();
-    if (staged) return { ...staged.pulse(), ...inbox };
+    if (staged) return { ...staged.pulse(), ...extra };
     const m = memory ?? await source.memory();
     const d = disk ?? await source.disk();
     const [one = 0, five = 0, fifteen = 0] = os.loadavg();
@@ -134,7 +138,7 @@ export function createPulse(source: PulseSource = systemSource, clock: PulseCloc
       disk: d,
       intervalMs: PULSE_INTERVAL_MS,
       history: [...history],
-      ...inbox,
+      ...extra,
     };
   }
 

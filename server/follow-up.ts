@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AttentionReporter } from "./call-plugin/attention.ts";
 import { pluginCaller, PluginUnreachableError, type CallPlugin } from "./call-plugin/index.ts";
 import { CLIENT_SPECIFIER, findWebSocket, resolveEndpoint, webSocketFactory } from "./daemon-endpoint/index.mjs";
+import type { ListedPlugin } from "./plugin-watch.ts";
 import { vitalsAttentionItems } from "../shared/attention.ts";
 import type { VitalsPulse } from "../shared/vitals.ts";
 
@@ -19,7 +20,10 @@ import type { VitalsPulse } from "../shared/vitals.ts";
 export const ATTENTION_TTL_MS = 120_000;
 const CONNECT_TIMEOUT_MS = 5_000;
 
-interface DaemonClient { connect(): Promise<void>; close(): Promise<void>; invokePluginRpc(plugin: string, method: string, input: unknown): Promise<unknown> }
+export interface DaemonClient {
+  connect(): Promise<void>; close(): Promise<void>; invokePluginRpc(plugin: string, method: string, input: unknown): Promise<unknown>;
+  listPlugins(): Promise<ListedPlugin[]>; getPluginLogs(id: string): Promise<Array<{ message: string }>>; reloadPlugin(id: string): Promise<ListedPlugin>;
+}
 type DaemonClientClass = new (options: Record<string, unknown>) => DaemonClient;
 
 async function password(env = process.env): Promise<string | undefined> {
@@ -37,7 +41,8 @@ async function listen(): Promise<string | undefined> {
 }
 
 /** One cross-plugin call on a connection opened for it. Couldn't connect is `PluginUnreachableError` (unknown). */
-async function invokeOnce(plugin: string, method: string, input: unknown): Promise<unknown> {
+/** One short connection to this daemon: opened for `run`, closed after it. */
+export async function withDaemon<T>(run: (client: DaemonClient) => Promise<T>): Promise<T> {
   let client: DaemonClient;
   try {
     const base = createRequire(process.argv[1] ?? join(process.cwd(), "noop.cjs"));
@@ -51,9 +56,11 @@ async function invokeOnce(plugin: string, method: string, input: unknown): Promi
   } catch (error) {
     throw new PluginUnreachableError(error instanceof Error ? error.message : String(error));
   }
-  try { return await client.invokePluginRpc(plugin, method, input); }
+  try { return await run(client); }
   finally { await client.close().catch(() => undefined); }
 }
+
+const invokeOnce = (plugin: string, method: string, input: unknown) => withDaemon((client) => client.invokePluginRpc(plugin, method, input));
 
 /**
  * The reporter behind the pulse hooks. `observe` gets every reading; nothing is sent until the first item appears, so a

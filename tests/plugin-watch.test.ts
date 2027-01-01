@@ -193,3 +193,49 @@ test("the page's first sentence", () => {
   assert.equal(stoppedHeadline(1, "RAM is running low"), "RAM is running low, and a plugin stopped");
   assert.equal(stoppedHeadline(2, "RAM is running low"), "RAM is running low, and 2 plugins stopped");
 });
+
+test("a list read in the middle of a reload that fails keeps the stop: same time, no second notification", async () => {
+  const { w, watch, changed } = world([plugin("a", "failed")]);
+  await watch.ready; await w.pass(STOPPED_AFTER_MS);
+  const before = watch.stopped();
+  for (const passing of ["starting", "running"]) {
+    w.reload = async (id) => {
+      w.set(id, passing); await changed();
+      assert.deepEqual(watch.stopped(), before, `shown while it reloads (${passing})`);
+      w.set(id, "failed"); await changed();
+      throw new Error("entry failed");
+    };
+    assert.deepEqual(await watch.reload("a"), { ok: false, error: "entry failed" });
+    assert.deepEqual(watch.stopped(), before);
+  }
+  await w.pass(STOPPED_AFTER_MS * 3);
+  assert.deepEqual(w.told, [["a"]]);
+});
+
+test("a reload Paseo calls a success, of a plugin that is gone again at once, is a failure", async () => {
+  const { w, watch } = world([plugin("a", "failed")]);
+  await watch.ready; await w.pass(STOPPED_AFTER_MS);
+  const before = watch.stopped();
+  w.reload = async (id) => plugin(id);
+  assert.equal((await watch.reload("a")).ok, false);
+  assert.deepEqual(watch.stopped(), before);
+  assert.equal(w.told.length, 1);
+});
+
+test("a successful reload clears the row even when the list can't be read right after", async () => {
+  const { w, watch } = world([plugin("a", "failed")]);
+  await watch.ready; await w.pass(STOPPED_AFTER_MS);
+  w.reload = async (id) => { w.listError = new Error("offline"); return plugin(id); };
+  assert.deepEqual(await watch.reload("a"), { ok: true, error: null });
+  assert.deepEqual(watch.stopped(), []);
+});
+
+test("a reload from outside that fails restarts the three minutes at most", async () => {
+  const { w, watch, changed } = world([plugin("a", "failed")]);
+  await watch.ready; await w.pass(STOPPED_AFTER_MS);
+  w.set("a", "running"); await changed(); w.set("a", "failed"); await changed();
+  assert.deepEqual(watch.stopped(), []);
+  await w.pass(STOPPED_AFTER_MS);
+  assert.equal(watch.stopped().length, 1);
+  assert.equal(w.told.length, 2);
+});

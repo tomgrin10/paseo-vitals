@@ -13,6 +13,7 @@ export const TOGETHER_MS = 5_000;
 const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const LOG_LINE_MAX = 300;
+const GONE_AGAIN = "It stopped again right away.";
 
 export interface ListedPlugin { id: string; name?: string; enabled: boolean; status: string; error?: string }
 export interface Seen { since: number; told: boolean }
@@ -53,6 +54,9 @@ export function createPluginWatch(port: PluginWatchPort) {
   let reading: Promise<void> | null = null;
   let again = false;
   let stopped = false;
+  /** Being reloaded from here: whatever the list says meanwhile, the stop stands until the reload has an answer. */
+  const reloading = new Set<string>();
+  let listKnown = false;
 
   const due = (seen: Seen, at = now()) => seen.told || at - seen.since >= STOPPED_AFTER_MS;
   const current = (): StoppedPlugin[] => [...failed].filter(([, seen]) => due(seen)).map(([id, { name, since }]) => ({ id, name, since }));
@@ -95,6 +99,7 @@ export function createPluginWatch(port: PluginWatchPort) {
     catch (error) {
       // Not knowing is not "recovered": what was reported stays.
       if (stopped) return;
+      listKnown = false;
       port.warn?.("Couldn't read the plugin list", error);
       arm(retryMs);
       retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
@@ -102,8 +107,9 @@ export function createPluginWatch(port: PluginWatchPort) {
     }
     if (stopped) return;
     retryMs = RETRY_MS;
+    listKnown = true;
     const down = new Map(plugins.filter((plugin) => plugin.enabled && plugin.status === "failed").map((plugin) => [plugin.id, plugin]));
-    for (const id of [...failed.keys()]) if (!down.has(id)) failed.delete(id);
+    for (const id of [...failed.keys()]) if (!down.has(id) && !reloading.has(id)) failed.delete(id);
     for (const [id, plugin] of down) {
       const known = failed.get(id) ?? saved[id];
       failed.set(id, { since: known?.since ?? now(), told: known?.told ?? false, name: plugin.name ?? id, ...(plugin.error ? { error: plugin.error } : {}) });
@@ -144,12 +150,21 @@ export function createPluginWatch(port: PluginWatchPort) {
     /** Only a plugin reported as stopped can be reloaded here. */
     async reload(id: string): Promise<{ ok: boolean; error: string | null }> {
       if (!current().some((plugin) => plugin.id === id)) return { ok: false, error: "This plugin isn't stopped." };
+      if (reloading.has(id)) return { ok: false, error: "It's already being reloaded." };
       let result: { ok: boolean; error: string | null };
+      reloading.add(id);
       try {
         const plugin = await port.reload(id);
-        result = plugin.status === "running" ? { ok: true, error: null } : { ok: false, error: plugin.error ?? "It stopped again right away." };
+        result = plugin.status === "running" ? { ok: true, error: null } : { ok: false, error: plugin.error ?? GONE_AGAIN };
       } catch (error) { result = { ok: false, error: messageOf(error) }; }
+      finally { reloading.delete(id); }
       await refresh();
+      if (result.ok && failed.has(id)) {
+        // The list has the last word; when it can't be read, Paseo's answer to the reload does.
+        if (listKnown) return { ok: false, error: failed.get(id)!.error ?? GONE_AGAIN };
+        failed.delete(id);
+        await settle();
+      }
       return result;
     },
     stop() {

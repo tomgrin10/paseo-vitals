@@ -8,7 +8,7 @@ const plugin = (id: string, status = "running", extra: Partial<ListedPlugin> = {
 
 function world(plugins: ListedPlugin[], saved: SeenPlugins = {}) {
   const w = {
-    at: 1_000_000, plugins, saved, lists: 0, told: [] as string[][], changes: 0, listError: null as Error | null,
+    at: 1_000_000, plugins, saved, lists: 0, told: [] as string[][], changes: 0, listError: null as Error | null, logs: null as Array<{ message: string }> | null,
     timers: new Set<{ at: number; run: () => void }>(), change: () => {}, released: false,
     reload: async (id: string): Promise<ListedPlugin> => { w.set(id, "running"); return plugin(id); },
     set(id: string, status: string, extra: Partial<ListedPlugin> = {}) { w.plugins = w.plugins.map((p) => (p.id === id ? { ...p, status, ...extra } : p)); },
@@ -25,7 +25,7 @@ function world(plugins: ListedPlugin[], saved: SeenPlugins = {}) {
   };
   const port: PluginWatchPort = {
     list: async () => { w.lists += 1; if (w.listError) throw w.listError; return w.plugins; },
-    logs: async (id) => [{ message: `first ${id}` }, { message: `last ${id}\n\n` }],
+    logs: async (id) => w.logs ?? [{ message: `first ${id}` }, { message: `last ${id}\n\n` }, { message: "[paseo] Plugin ready" }],
     reload: (id) => w.reload(id),
     observe: (run) => { w.change = run; return () => { w.released = true; }; },
     tell: async (stopped) => { w.told.push(stopped.map((p) => p.id)); },
@@ -153,10 +153,14 @@ test("reload: clears on success, gives the reason on failure, refuses a plugin t
   assert.deepEqual(watch.stopped(), []);
 });
 
-test("details give the last log line", async () => {
-  const { w, watch } = world([plugin("a", "failed")]);
+test("details give the plugin's own last log line, not Paseo's", async () => {
+  const { w, watch, changed } = world([plugin("a", "failed")]);
   await watch.ready; await w.pass(STOPPED_AFTER_MS);
   assert.equal((await watch.details())[0]!.log, "last a");
+  // Only Paseo's own lines: its reason says more.
+  w.logs = [{ message: "[paseo] Loading plugin" }, { message: "[paseo] Plugin ready" }];
+  w.set("a", "failed", { error: "Plugin process exited: a" }); await changed();
+  assert.equal((await watch.details())[0]!.log, "Plugin process exited: a");
 });
 
 test("the notice: one plugin by name, several by count, never a log line", () => {

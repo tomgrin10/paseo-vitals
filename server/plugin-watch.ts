@@ -13,6 +13,8 @@ export const TOGETHER_MS = 5_000;
 const RETRY_MS = 30_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const LOG_LINE_MAX = 300;
+/** Paseo writes its own "[paseo] Plugin ready" into a plugin's log; that says nothing about why it stopped. */
+const PASEO_LINE = "[paseo] ";
 const GONE_AGAIN = "It stopped again right away.";
 
 export interface ListedPlugin { id: string; name?: string; enabled: boolean; status: string; error?: string }
@@ -139,11 +141,11 @@ export function createPluginWatch(port: PluginWatchPort) {
     ready,
     refresh,
     stopped: current,
-    /** Each reported plugin with its last log line, or Paseo's reason when it logged nothing. */
+    /** Each reported plugin with the last line it logged itself, or Paseo's reason when it logged nothing. */
     async details(): Promise<Array<StoppedPlugin & { log: string | null }>> {
       return Promise.all(current().map(async (plugin) => {
         const entries = await port.logs(plugin.id).catch(() => []);
-        const last = entries.flatMap((entry) => entry.message.split("\n")).map((line) => line.trim()).filter(Boolean).at(-1);
+        const last = entries.flatMap((entry) => entry.message.split("\n")).map((line) => line.trim()).filter((line) => line && !line.startsWith(PASEO_LINE)).at(-1);
         return { ...plugin, log: (last ?? failed.get(plugin.id)?.error)?.slice(0, LOG_LINE_MAX) ?? null };
       }));
     },

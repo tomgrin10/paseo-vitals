@@ -159,7 +159,7 @@ export function createPluginWatch(port: PluginWatchPort) {
       try {
         const plugin = await port.reload(id);
         result = plugin.status === "running" ? { ok: true, error: null } : { ok: false, error: plugin.error ?? GONE_AGAIN };
-      } catch (error) { result = { ok: false, error: messageOf(error) }; }
+      } catch (error) { result = { ok: false, error: messageOf(error).replace(/^Request failed: /, "") }; }
       finally { reloading.delete(id); }
       await refresh();
       if (result.ok && failed.has(id)) {

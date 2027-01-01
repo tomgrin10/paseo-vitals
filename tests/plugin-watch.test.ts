@@ -154,6 +154,9 @@ test("reload: clears on success, gives the reason on failure, refuses a plugin t
   const works = w.reload;
   w.reload = async () => { throw new Error("entry failed"); };
   assert.deepEqual(await watch.reload("a"), { ok: false, error: "entry failed" });
+  // Paseo's own wrapping says nothing to the reader.
+  w.reload = async () => { throw new Error("Request failed: the file is locked"); };
+  assert.deepEqual(await watch.reload("a"), { ok: false, error: "the file is locked" });
   w.reload = async (id) => plugin(id, "failed", { error: "exited" });
   assert.deepEqual(await watch.reload("a"), { ok: false, error: "exited" });
   assert.equal(watch.stopped().length, 1);

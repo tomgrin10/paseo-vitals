@@ -1,13 +1,14 @@
 import type { StoppedPlugin } from "../shared/stopped.ts";
 
 /**
- * Which enabled plugins have been "failed" for three minutes (`plugin-stopped-no-polling`).
+ * Which enabled plugins have been "failed" for five minutes (`plugin-stopped-no-polling`).
  *
  * At rest it holds one subscription and nothing else: the list is read once at start and once per change Paseo
  * announces, and one timer exists only while a plugin is failed and not yet reported, or a list read has to be retried.
  * It never reloads on its own. Since when, and whether a person was told, survive a restart of Vitals.
  */
-export const STOPPED_AFTER_MS = 3 * 60_000;
+/** Longer than Paseo itself may take to give up on a plugin that hangs while it starts (about four minutes). */
+export const STOPPED_AFTER_MS = 5 * 60_000;
 /** Plugins that died together come due moments apart; they share one notification. */
 export const TOGETHER_MS = 5_000;
 const RETRY_MS = 30_000;

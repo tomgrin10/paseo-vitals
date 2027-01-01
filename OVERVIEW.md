@@ -14,7 +14,7 @@ agents, Paseo, Docker and everything else, and a warning on the composer before 
 - **An agent's processes.** A panel next to any agent with its process tree, memory and CPU per process.
 - **A warning before it runs out.** At 90%, every open agent's composer gets a pill such as **RAM 95% · Disk 94%** that
   names what is using the most RAM. With Follow-up installed, 95% shows once in its Needs you instead.
-- **When a plugin stops.** An enabled Paseo plugin that stopped and isn't back after three minutes shows on the sidebar
+- **When a plugin stops.** An enabled Paseo plugin that stopped and isn't back after five minutes shows on the sidebar
   row and on Host vitals with its last log line and a **Reload** button, and you get one notification. Needs Paseo 0.23.
   If Vitals itself stops, nobody tells you.
 - **For agents.** `vitals_host_snapshot` gives an agent the same snapshot: host, agents, Docker containers and

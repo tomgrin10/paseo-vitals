@@ -47,7 +47,7 @@ Or press Install on its [plugin page](https://paseo.sh/plugins/tomgrin10/vitals)
 
 ![The pressure pill RAM 95% · Disk 94% on the composer, opened: RAM and disk are almost out, RAM 95% with 1.7 GiB left, disk 94% with 12 GiB free, and the three agents using the most RAM](docs/media/vitals-pressure.png)
 
-**When a plugin stops.** If an enabled Paseo plugin stops and isn't back after three minutes, the sidebar row names it, Host vitals shows it with the time and its last log line, and you get one Paseo notification, on your phone too if you allow them for Vitals. Tap it to get to the plugin and press **Reload**. Vitals never reloads a plugin by itself. This needs Paseo 0.23 or newer. What to know:
+**When a plugin stops.** If an enabled Paseo plugin stops and isn't back after five minutes, the sidebar row names it, Host vitals shows it with the time and its last log line, and you get one Paseo notification, on your phone too if you allow them for Vitals. Tap it to get to the plugin and press **Reload**. Vitals never reloads a plugin by itself. This needs Paseo 0.23 or newer. What to know:
 
 - If Vitals itself stops, nobody tells you.
 - The log line and **Reload** are only for accounts that may manage plugins on the host; others see the name and the time.

@@ -53,7 +53,7 @@ test("plugin-stopped-no-polling: a healthy Paseo costs one list read, one per ch
   assert.equal(w.timers.size, 0);
 });
 
-test("reported after three minutes, once, and no timer is left", async () => {
+test("reported after five minutes, once, and no timer is left", async () => {
   const { w, watch, changed } = world([plugin("a")]);
   await watch.ready;
   w.set("a", "failed"); await changed();
@@ -70,7 +70,17 @@ test("reported after three minutes, once, and no timer is left", async () => {
   assert.equal(w.told.length, 1);
 });
 
-test("back within three minutes: nothing is said, and the next failure starts a new count", async () => {
+test("silent while Paseo may still be trying: nothing at four minutes, said at five", async () => {
+  const { w, watch } = world([plugin("a", "failed")]);
+  await watch.ready;
+  await w.pass(4 * 60_000);
+  assert.deepEqual(w.told, []);
+  assert.deepEqual(watch.stopped(), []);
+  await w.pass(60_000);
+  assert.deepEqual(w.told, [["a"]]);
+});
+
+test("back within five minutes: nothing is said, and the next failure starts a new count", async () => {
   const { w, watch, changed } = world([plugin("a", "failed")]);
   await watch.ready;
   await w.pass(STOPPED_AFTER_MS - 1);
@@ -117,7 +127,7 @@ test("a restart of Vitals keeps since and doesn't tell twice", async () => {
   assert.equal(second.w.timers.size, 0);
 });
 
-test("a restart inside the three minutes still tells, on time", async () => {
+test("a restart inside the five minutes still tells, on time", async () => {
   const at = 1_000_000;
   const { w, watch } = world([plugin("a", "failed")], { a: { since: at - STOPPED_AFTER_MS + 10_000, told: false } });
   await watch.ready;
@@ -234,7 +244,7 @@ test("a successful reload clears the row even when the list can't be read right 
   assert.deepEqual(watch.stopped(), []);
 });
 
-test("a reload from outside that fails restarts the three minutes at most", async () => {
+test("a reload from outside that fails restarts the five minutes at most", async () => {
   const { w, watch, changed } = world([plugin("a", "failed")]);
   await watch.ready; await w.pass(STOPPED_AFTER_MS);
   w.set("a", "running"); await changed(); w.set("a", "failed"); await changed();

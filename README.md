@@ -79,6 +79,7 @@ Vitals only watches; it never stops or changes a process, and reloads a plugin o
 - `vitals_reload_plugin` (Paseo 0.23 or newer) lists the plugins that stopped, with their last log line, and reloads
   one. It tells the agent to ask you first: the reload happens only on a second call with `confirm: true`. That's an
   instruction to the agent, not a lock.
+
 The results reach the calling agent and its model provider. The tools reach interactive Claude and Codex sessions;
 set the agent label `plugin-tools/enabled` to `"false"` to turn them off for one agent.
 

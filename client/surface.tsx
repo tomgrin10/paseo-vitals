@@ -1,18 +1,20 @@
 import { type PluginClientContext, type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ElementRef, type ReactNode } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent, type PressableStateCallbackType } from "react-native";
 
 import { compositionOf } from "../shared/composition";
 import { formatAgo, formatBytes, formatDuration, formatPercent, plural } from "../shared/format";
 import { pressureHeadline, pressureOf, share } from "../shared/pressure";
+import { STOPPED_SECTION, stoppedHeadline } from "../shared/stopped";
 import { vitalsSnapshot, type VitalsSnapshot } from "../shared/vitals";
 import { CompositionBar, InkBar, Swatch, ink, levelText, segmentColor } from "./charts";
 import { Instrument, readingsOf } from "./instruments";
 import { Button, Card, Chip, IconButton, errorText, text, useNow } from "./kit";
 import { useLive, type Live } from "./live";
 import { Reveal, Skeleton } from "./motion";
+import { StoppedPlugins } from "./stopped-plugins";
 import { mono, tabular, type Theme } from "./theme";
 
 const SHOWN = 8;
@@ -110,7 +112,7 @@ function MemorySection({ theme, data, compact }: { theme: Theme; data: VitalsSna
 }
 
 export function dashboard(client: PluginClientContext, live: Live) {
-  return function VitalsScreen({ theme, host, layout, navigation }: PluginScreenProps) {
+  return function VitalsScreen({ theme, host, layout, navigation, params }: PluginScreenProps) {
     useLive(live);
     const c = theme.colors;
     const t = text(c);
@@ -131,6 +133,20 @@ export function dashboard(client: PluginClientContext, live: Live) {
     const wide = width !== null && width >= 760;
     const pressure = pulse ? live.pressure() : data ? pressureOf(data) : null;
     const pad = compact ? 16 : 28;
+    const stopped = pulse?.stopped ?? [];
+    const headline = stoppedHeadline(stopped.length, pressure && (pressure.level !== "ok" || !stopped.length) ? pressureHeadline(pressure) : null);
+
+    // A notification opens the page at its plugins: once per notification, as soon as the section has a place.
+    const scroll = useRef<ElementRef<typeof ScrollView>>(null);
+    const scrolledFor = useRef<string | null>(null);
+    const wanted = params?.section === STOPPED_SECTION ? params.at ?? "" : null;
+    const sectionY = useRef<number | null>(null);
+    const scrollToStopped = () => {
+      if (wanted === null || scrolledFor.current === wanted || sectionY.current === null) return;
+      scrolledFor.current = wanted;
+      scroll.current?.scrollTo({ y: Math.max(0, sectionY.current), animated: false });
+    };
+    useEffect(scrollToStopped, [wanted]);
 
     const agents = data?.paseo.agents ?? [];
     const shownAgents = allAgents ? agents : agents.slice(0, SHOWN);
@@ -142,7 +158,7 @@ export function dashboard(client: PluginClientContext, live: Live) {
     const updated = data ? Date.parse(data.capturedAt) : null;
 
     return (
-      <ScrollView style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ width: "100%", maxWidth: 980, alignSelf: "center", padding: pad, paddingTop: compact ? 16 : 24, gap: 24 }}>
+      <ScrollView ref={scroll} style={{ flex: 1, backgroundColor: c.surface0 }} contentContainerStyle={{ width: "100%", maxWidth: 980, alignSelf: "center", padding: pad, paddingTop: compact ? 16 : 24, gap: 24 }}>
         <View onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)} style={{ gap: 14 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
@@ -150,8 +166,8 @@ export function dashboard(client: PluginClientContext, live: Live) {
               {/* Wide: one line with centred dots. Compact: the sentence, then the facts on their own
                   line with commas, which may end a line where a "·" may not. */}
               <Text style={t.meta}>
-                <Text style={{ color: !pressure || pressure.level === "ok" ? c.foreground : levelText(c, pressure.level), fontWeight: "600" }}>
-                  {pressure ? pressureHeadline(pressure) : "Reading this host…"}
+                <Text style={{ color: stopped.length ? c.statusDanger : !pressure || pressure.level === "ok" ? c.foreground : levelText(c, pressure.level), fontWeight: "600" }}>
+                  {headline ?? "Reading this host…"}
                 </Text>
                 {data ? (compact ? "\n" : "  ·  ") + [data.host.platform, data.host.arch, `up\u00a0${formatDuration(data.host.uptimeSeconds)}`].join(compact ? ", " : " · ") : null}
               </Text>
@@ -162,6 +178,9 @@ export function dashboard(client: PluginClientContext, live: Live) {
                 onPress={() => { void query.refetch(); void live.refresh(); }} />
             </View>
           </View>
+
+          <StoppedPlugins theme={theme} compact={compact} touch={layout.compact} hostId={host.id} stopped={stopped} now={now}
+            onPlaced={(y) => { sectionY.current = y; scrollToStopped(); }} />
 
           <Card theme={theme}>
             {pulse ? readingsOf(pulse).map((reading, index) => (

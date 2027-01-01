@@ -227,7 +227,7 @@ The palette is the host's. Vitals owns no hex values, so the frontmatter carries
 
 **The Fixed Digit Rule.** Every changing number is tabular and sits in a fixed-width right-aligned column (32px footer, 44/56px CPU, 64px memory, 64px wide reading), so ticking values never shift the line.
 
-**The Mono Is For Process Names Rule.** Mono marks a kernel process name. Agent titles, container names and hosts stay in the sans.
+**The Mono Is For Process Names Rule.** Mono marks a kernel process name, or a stopped plugin's last log line. Agent titles, container names and hosts stay in the sans.
 
 ## Layout
 
@@ -299,6 +299,10 @@ Used for Agents, Containers and Largest processes. Each row has a title (body 50
 ### Chips
 
 - **Count chip:** a muted hue at its tint, 11px 600 tabular, 6 × 1px padding, pill-shaped, placed after a section title.
+
+### Stopped plugins
+
+Only while an enabled plugin is stopped: between the header and the instrument card, a section title with a red count chip and one card. Each row has the name (body 500), "Stopped 12m ago, at 14:20" (small), the last log line (mono 12px, muted, two lines; three compact) and a secondary **Reload** at the right, full width below on compact. Reloading shows the spinner in the button; success becomes a muted check and "Running again" for a minute; a failure adds a red line with the reason. The header sentence turns red: "A plugin stopped". The sidebar chip names one plugin when it fits, otherwise and from two on it shows the count.
 
 ### Footer meters
 

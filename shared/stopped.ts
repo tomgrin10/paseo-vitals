@@ -19,6 +19,8 @@ export const vitalsReloadPlugin = defineRpc({
 });
 
 export const DASHBOARD_ID = "dashboard";
+/** The page's `section` param that scrolls to the stopped plugins. */
+export const STOPPED_SECTION = "stopped-plugins";
 
 /** One notification for everything that stopped together: a mass failure must not use up the plugin's notification budget. */
 export function stoppedNotice(plugins: readonly Pick<StoppedPlugin, "id" | "name" | "since">[]) {
@@ -32,6 +34,35 @@ export function stoppedNotice(plugins: readonly Pick<StoppedPlugin, "id" | "name
       ? "What it adds to Paseo is missing until it's reloaded. Open Host vitals to reload it."
       : `${names}. What they add to Paseo is missing until they're reloaded. Open Host vitals to reload them.`,
     key: `plugin-stopped:${first.id}:${first.since}`.slice(0, 128),
-    open: { type: "screen" as const, screenId: DASHBOARD_ID },
+    // `at` makes each notification's params its own, so a tap scrolls there even when the page is already open.
+    open: { type: "screen" as const, screenId: DASHBOARD_ID, params: { section: STOPPED_SECTION, at: String(first.since) } },
   };
+}
+
+/** The page's first sentence, after the pressure headline when the machine is short of something too. */
+export function stoppedHeadline(count: number, pressure: string | null): string | null {
+  if (count === 0) return pressure;
+  const stopped = count === 1 ? "A plugin stopped" : `${count} plugins stopped`;
+  return pressure === null ? stopped : `${pressure}, and ${count === 1 ? "a plugin" : stopped.replace(" stopped", "")} stopped`;
+}
+
+/** Room in the sidebar row for the chip's words: the row less its insets, icon and "Host vitals". */
+const ROW_TAKEN = 150;
+/** A character of the 11px semibold chip, rounded up; a wide one (CJK, emoji) takes two. */
+const CHIP_CHAR = 6.6;
+const widthOf = (label: string) => [...label].reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e7f ? 2 : 1), 0) * CHIP_CHAR;
+
+/**
+ * The sidebar chip: one stopped plugin by name when it fits, otherwise the count; from two on always the count. Next to
+ * pressure only the worst resource stays, so both are readable.
+ */
+export function stoppedLabel(plugins: readonly Pick<StoppedPlugin, "name">[], pressure: string | null, rowWidth: number | null): string {
+  const count = `${plugins.length} ${plugins.length === 1 ? "plugin" : "plugins"} stopped`;
+  const room = (rowWidth ?? 0) - ROW_TAKEN;
+  const fits = (label: string) => widthOf(label) <= room;
+  if (pressure === null) {
+    const named = `${plugins[0]?.name ?? ""} stopped`;
+    return plugins.length === 1 && fits(named) ? named : count;
+  }
+  return fits(`${pressure} · ${count}`) ? `${pressure} · ${count}` : `${pressure} · ${plugins.length} stopped`;
 }

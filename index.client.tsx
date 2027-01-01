@@ -1,8 +1,12 @@
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 
+import { useState } from "react";
+import { View, type LayoutChangeEvent } from "react-native";
+
 import { pillPressure } from "./shared/attention";
 import { pressureLabel } from "./shared/pressure";
+import { stoppedLabel } from "./shared/stopped";
 import { vitalsPulse, vitalsPulseStream } from "./shared/vitals";
 import { agentPanel } from "./client/agent-panel";
 import { observeAgents } from "./client/agents";
@@ -30,10 +34,17 @@ export default function contribute(client: PluginClientContext) {
     useLive(live);
     // The red badge is an ask: what Follow-up shows in Needs you leaves it (`pillPressure`); the meters below stay.
     const pressure = pillPressure(live.pressure(), new Set(live.pulse()?.inbox ?? []));
+    const stopped = live.pulse()?.stopped ?? [];
+    const [width, setWidth] = useState<number | null>(null);
+    const chip = stopped.length
+      ? <Chip theme={theme} label={stoppedLabel(stopped, pressure.level === "ok" ? null : pressureLabel({ ...pressure, items: pressure.items.slice(0, 1) }), width)} color={theme.colors.statusDanger} />
+      : pressure.level === "ok" ? undefined : <Chip theme={theme} label={pressureLabel(pressure)} color={levelText(theme.colors, pressure.level)} />;
     return (
+      <View onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}>
       <SidebarRow icon="Gauge" label="Host vitals" active={currentScreen?.screenId === "dashboard"}
         onPress={() => openScreen({ screenId: "dashboard" })}
-        trailing={pressure.level === "ok" ? undefined : <Chip theme={theme} label={pressureLabel(pressure)} color={levelText(theme.colors, pressure.level)} />} />
+        trailing={chip} />
+      </View>
     );
   }
   const Footer = footerItem(live, phoneCanvas(client));

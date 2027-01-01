@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createPluginWatch, STOPPED_AFTER_MS, type ListedPlugin, type PluginWatchPort, type SeenPlugins } from "../server/plugin-watch.ts";
-import { stoppedNotice } from "../shared/stopped.ts";
+import { stoppedHeadline, stoppedLabel, stoppedNotice } from "../shared/stopped.ts";
 
 const plugin = (id: string, status = "running", extra: Partial<ListedPlugin> = {}): ListedPlugin => ({ id, name: `Name ${id}`, enabled: true, status, ...extra });
 
@@ -166,4 +166,30 @@ test("the notice: one plugin by name, several by count, never a log line", () =>
   const many = stoppedNotice(["A", "B", "C", "D"].map(p))!;
   assert.equal(many.title, "4 plugins stopped");
   assert.match(many.body, /^A, B, C and 1 more\./);
+});
+
+test("a tap leads to the stopped plugins, with params of its own per stop", () => {
+  const open = (since: number) => stoppedNotice([{ id: "a", name: "A", since }])!.open;
+  assert.deepEqual(open(5), { type: "screen", screenId: "dashboard", params: { section: "stopped-plugins", at: "5" } });
+  assert.notDeepEqual(open(5), open(6));
+});
+
+test("the sidebar chip: one name when there's room, otherwise and from two on the count", () => {
+  const one = [{ name: "Team Notes" }];
+  assert.equal(stoppedLabel(one, null, 320), "Team Notes stopped");
+  assert.equal(stoppedLabel(one, null, 240), "1 plugin stopped");
+  assert.equal(stoppedLabel(one, null, null), "1 plugin stopped");
+  assert.equal(stoppedLabel([{ name: "A Plugin With Quite A Long Name" }], null, 320), "1 plugin stopped");
+  assert.equal(stoppedLabel([...one, { name: "B" }], null, 900), "2 plugins stopped");
+  assert.equal(stoppedLabel(one, "RAM 95%", 320), "RAM 95% · 1 stopped");
+  assert.equal(stoppedLabel(one, "RAM 95%", 400), "RAM 95% · 1 plugin stopped");
+});
+
+test("the page's first sentence", () => {
+  assert.equal(stoppedHeadline(0, "Running fine"), "Running fine");
+  assert.equal(stoppedHeadline(0, null), null);
+  assert.equal(stoppedHeadline(1, null), "A plugin stopped");
+  assert.equal(stoppedHeadline(3, null), "3 plugins stopped");
+  assert.equal(stoppedHeadline(1, "RAM is running low"), "RAM is running low, and a plugin stopped");
+  assert.equal(stoppedHeadline(2, "RAM is running low"), "RAM is running low, and 2 plugins stopped");
 });

@@ -23,3 +23,17 @@ test("vitals includes agents after the first 200 and honors cancellation", async
   const controller = new AbortController(); controller.abort(); ctx.signal = controller.signal;
   await assert.rejects(call(definitions[0], {}, ctx), /cancelled/);
 });
+
+test("the reload tool asks first, reloads only on confirm, and is absent where Vitals can't tell", async () => {
+  const gone = { id: "team-notes", name: "Team Notes", since: 5, log: "boom" };
+  const reloaded = [];
+  const watch = { details: async () => [gone], reload: async id => { reloaded.push(id); return reloaded.length === 1 ? { ok: true, error: null } : { ok: false, error: "entry failed" }; } };
+  assert.equal((await tools()).definitions.length, 1);
+  const tool = (await tools({}, watch)).definitions.find(t => t.name === "vitals_reload_plugin");
+  assert.match((await call(tool, {})).text, /Team Notes \(team-notes\) stopped.*boom/);
+  for (const input of [{ plugin: gone.id }, { plugin: gone.id, confirm: false }]) assert.match((await call(tool, input)).text, /^Not reloaded yet/);
+  assert.equal((await call(tool, { plugin: "other", confirm: true })).isError, true);
+  assert.deepEqual(reloaded, []);
+  assert.equal((await call(tool, { plugin: gone.id, confirm: true })).text, "Team Notes is running again.");
+  assert.match((await call(tool, { plugin: gone.id, confirm: true })).text, /entry failed/);
+});

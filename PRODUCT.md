@@ -45,7 +45,8 @@ their process trees, and shows Docker next to them. _(inferred)_
 - Refresh cost stays bounded: the light meter sampler reads host counters every 5 s only while
   someone is watching; the full snapshot (host processes plus Docker) runs only while the dashboard
   or a popover that needs it is open, cached 3 s.
-- Monitoring only: Vitals never kills or changes processes. _(decision of this pass)_
+- Monitoring only: Vitals never kills or changes processes. _(decision of this pass)_ It reloads a stopped plugin only
+  when a person presses Reload or an agent asks with `confirm`; never by itself.
 - Paseo ≥ 0.14, host theme tokens only, no runtime dependencies.
 
 ## Brand Commitments

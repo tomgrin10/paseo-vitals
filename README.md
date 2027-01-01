@@ -32,7 +32,7 @@ Or press Install on its [plugin page](https://paseo.sh/plugins/tomgrin10/vitals)
 
 **Host vitals.** Open it from the sidebar row, the meters' popover or ⌘K (Ctrl+K). It updates every five seconds while open and shows:
 
-- one sentence on whether the machine is coping, then CPU, RAM, swap and disk
+- one sentence on whether the machine is coping, any plugin that stopped, then CPU, RAM, swap and disk
 - where the RAM in use goes: agents, the Paseo daemon and plugins, Docker, and everything else
 - agents ranked by memory, with CPU and process count; click one to open it
 - Docker containers with CPU, memory, PIDs, network and block I/O, and the largest processes on the host
@@ -47,6 +47,14 @@ Or press Install on its [plugin page](https://paseo.sh/plugins/tomgrin10/vitals)
 
 ![The pressure pill RAM 95% · Disk 94% on the composer, opened: RAM and disk are almost out, RAM 95% with 1.7 GiB left, disk 94% with 12 GiB free, and the three agents using the most RAM](docs/media/vitals-pressure.png)
 
+**When a plugin stops.** If an enabled Paseo plugin stops and isn't back after five minutes, the sidebar row names it, Host vitals shows it with the time and its last log line, and you get one Paseo notification, on your phone too if you allow them for Vitals. Tap it to get to the plugin and press **Reload**. Vitals never reloads a plugin by itself. This needs Paseo 0.23 or newer. What to know:
+
+- If Vitals itself stops, nobody tells you.
+- The log line and **Reload** are only for accounts that may manage plugins on the host; others see the name and the time.
+- After a reload, open agents may restart on their next message.
+- Plugins that stop together share one notification.
+- With the sidebar row turned off, you still get the notification and the page.
+
 On a phone the same screens open as sheets:
 
 ![Three phone screens: the dashboard, the pressure sheet, and an agent's process tree](docs/media/vitals-mobile.png)
@@ -59,20 +67,25 @@ The meters, their history and the composer warning come from a light sampler tha
 
 Memory is resident set size (RSS). Shared pages count once in every process that maps them, so the parts of the memory bar are scaled to fit when they add up to more than the RAM in use. Reclaimable file cache is not counted as used.
 
-Vitals only watches; it never stops or changes a process. Linux and macOS hosts support per-process detail; Windows hosts get host totals. Docker failures are not fatal. On macOS, the usual Docker Desktop and Homebrew CLI directories are also searched when the app has a minimal `PATH`.
+For stopped plugins, Vitals reads Paseo's plugin list once when it starts and once each time Paseo says the list changed. It keeps which plugins stopped, since when, and whether it told you in its own data folder, so a restart of Vitals doesn't notify you twice.
+
+Vitals only watches; it never stops or changes a process, and reloads a plugin only when you or your agent asks. Linux and macOS hosts support per-process detail; Windows hosts get host totals. Docker failures are not fatal. On macOS, the usual Docker Desktop and Homebrew CLI directories are also searched when the app has a minimal `PATH`.
 
 ## For agents
 
 - `vitals_host_snapshot` returns the same snapshot as the Host vitals page: CPU, RAM, swap and disk, agents by memory
   with their titles, Docker containers with their names and health, and the largest processes. Environment variables
-  and process command lines are never included. Read only: no tool stops or changes a process.
+  and process command lines are never included. Read only.
+- `vitals_reload_plugin` (Paseo 0.23 or newer) lists the plugins that stopped, with their last log line, and reloads
+  one. It tells the agent to ask you first: the reload happens only on a second call with `confirm: true`. That's an
+  instruction to the agent, not a lock.
 
-The result reaches the calling agent and its model provider. The tool reaches interactive Claude and Codex sessions;
-set the agent label `plugin-tools/enabled` to `"false"` to turn it off for one agent.
+The results reach the calling agent and its model provider. The tools reach interactive Claude and Codex sessions;
+set the agent label `plugin-tools/enabled` to `"false"` to turn them off for one agent.
 
 ## Data and access
 
-The plugin retains only `PASEO_AGENT_ID` from process environments to attribute memory to agents, plus each process's executable name. On macOS it compares `ps` command output with and without the environment so argument text cannot be mistaken for an agent ID; missing or ambiguous output stays unattributed. Command lines and other environment values never reach the app.
+The plugin retains only `PASEO_AGENT_ID` from process environments to attribute memory to agents, plus each process's executable name. On macOS it compares `ps` command output with and without the environment so argument text cannot be mistaken for an agent ID; missing or ambiguous output stays unattributed. Command lines and other environment values never reach the app. The last log line of a stopped plugin is whatever that plugin logged; it's shown on the page and given to an agent that asks, never in a notification.
 
 ## Development
 
